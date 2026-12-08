@@ -429,7 +429,7 @@ and if you're signed in to Streamlit it may show the app owner that you viewed t
 part is covered by Streamlit's privacy policy, not this page.
 
 **Questions or problems.** Open an issue on the
-[GitHub repository](https://github.com/GregoryTruong/stock-report-card/issues).
+[GitHub repository](https://github.com/gregorytruong/stock-report-card/issues).
 """
     )
 

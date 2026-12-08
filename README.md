@@ -1,6 +1,6 @@
 # Stock Report Card
 
-[![Tests](https://github.com/GregoryTruong/stock-report-card/actions/workflows/tests.yml/badge.svg)](https://github.com/GregoryTruong/stock-report-card/actions/workflows/tests.yml)
+[![Tests](https://github.com/gregorytruong/stock-report-card/actions/workflows/tests.yml/badge.svg)](https://github.com/gregorytruong/stock-report-card/actions/workflows/tests.yml)
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://stock-report-card.streamlit.app)
 
 **Live demo: [stock-report-card.streamlit.app](https://stock-report-card.streamlit.app)**
