@@ -51,3 +51,58 @@ def test_missing_exchange_rate_is_a_clear_error(monkeypatch):
 
 def test_main_currency():
     assert [data.main_currency(c) for c in ("GBp", "CAD", "USD", None)] == ["GBP", "CAD", "USD", "USD"]
+
+
+def fake_funds(monkeypatch, funds):
+    """funds: {ticker: (industry weights, [(ticker, name, weight), ...])}. Returns the tickers looked up."""
+    looked_up = []
+
+    class FakeTicker:
+        def __init__(self, ticker):
+            looked_up.append(ticker)
+            if ticker in funds:
+                sectors, rows = funds[ticker]
+                table = None if rows is None else pd.DataFrame(
+                    [{"Name": n, "Holding Percent": w} for _, n, w in rows], index=[t for t, _, _ in rows])
+                self.funds_data = type("Fund", (), {"sector_weightings": sectors, "top_holdings": table})
+
+        def __getattr__(self, name):
+            raise data.YFDataException("No Fund data found.")
+
+    monkeypatch.setattr(data.yf, "Ticker", FakeTicker)
+    return looked_up
+
+
+def test_fund_makeup_looks_inside_funds_of_funds(monkeypatch):
+    # Like XEQT.TO: half in a fund that holds another fund, and the same company in two places.
+    looked_up = fake_funds(monkeypatch, {
+        "ALL": ({"technology": 0.3, "energy": 0.1}, [("A", "A ETF", 0.5), ("B", "B Index Fund", 0.5)]),
+        "A": ({}, [("A2", "A2 ETF", 1.0)]),
+        "A2": ({}, [("AAPL", "Apple Inc", 0.10), ("RY", "Royal Bank", 0.04)]),
+        "B": ({}, [("AAPL", "Apple Inc", 0.20)]),
+    })
+    makeup = data.get_fund_makeup("ALL")
+    assert makeup["biggest_sector"] == 0.3
+    assert makeup["top_ten"] == pytest.approx(0.05 + 0.02 + 0.10)
+    assert sorted(looked_up) == ["A", "A2", "ALL", "B"]
+
+
+def test_fund_makeup_is_unknown_when_the_inner_fund_is(monkeypatch):
+    fake_funds(monkeypatch, {"ALL": ({"technology": 0.3}, [("X", "X ETF", 0.6), ("AAPL", "Apple Inc", 0.4)])})
+    assert data.get_fund_makeup("ALL") == {"biggest_sector": 0.3, "top_ten": None}
+
+
+def test_bond_fund_makeup_is_unknown(monkeypatch):
+    fake_funds(monkeypatch, {"BOND": ({}, [])})
+    assert data.get_fund_makeup("BOND") == {"biggest_sector": None, "top_ten": None}
+
+
+def test_incomplete_fund_data_is_an_error(monkeypatch):
+    fake_funds(monkeypatch, {"FUND": ({}, None)})
+    with pytest.raises(ValueError, match="incomplete data for FUND"):
+        data.get_fund_makeup("FUND")
+
+
+def test_a_fund_that_holds_itself_does_not_loop_forever(monkeypatch):
+    fake_funds(monkeypatch, {"LOOP": ({}, [("LOOP", "Loop ETF", 1.0)])})
+    assert data.get_fund_makeup("LOOP")["top_ten"] is None

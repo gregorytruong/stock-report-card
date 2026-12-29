@@ -1,9 +1,11 @@
 """Downloads stock data from Yahoo Finance using the yfinance library."""
 
 import re
+from collections import Counter
 
 import pandas as pd
 import yfinance as yf
+from yfinance.exceptions import YFDataException
 
 # SPY is a fund that tracks the S&P 500, so we use it to represent "the market".
 MARKET_TICKER = "SPY"
@@ -14,6 +16,15 @@ MINOR_CURRENCIES = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
 
 # At least one of these is always there when Yahoo sends a company's full data.
 COMPANY_FIELDS = ("sector", "totalRevenue", "profitMargins", "returnOnEquity", "revenueGrowth")
+
+# What Yahoo calls ETFs and mutual funds.
+FUND_TYPES = ("ETF", "MUTUALFUND")
+
+# Some funds just hold other funds: VFV.TO is 100% VOO, and XEQT.TO is five iShares funds.
+FUND_NAME = re.compile(r"\b(ETF|Fund|Index|Idx)\b", re.IGNORECASE)
+MIN_WEIGHT_TO_LOOK_INSIDE = 0.04  # don't spend a download on a fund that's under 4% of the total
+MAX_FUND_LAYERS = 3
+MAX_UNKNOWN_WEIGHT = 0.1  # if more than this can't be looked into, the top 10 can't be trusted
 
 # Need at least ~3 months of trading days for the risk math to mean anything.
 MIN_TRADING_DAYS = 60
@@ -97,6 +108,55 @@ def get_company_info(ticker: str) -> dict:
         raise ValueError(f"Yahoo Finance sent back incomplete data for {ticker}, probably because "
                          "it's busy. Try again in a minute.")
     return info
+
+
+def is_fund(info: dict) -> bool:
+    return info.get("quoteType") in FUND_TYPES
+
+
+def _fund_contents(ticker: str) -> tuple[dict, list]:
+    """A fund's industry weights and its biggest holdings as (ticker, name, weight), as Yahoo lists them."""
+    try:
+        fund = yf.Ticker(ticker).funds_data
+        sectors, holdings = fund.sector_weightings, fund.top_holdings
+    except YFDataException:  # Yahoo has no fund page for it
+        return {}, []
+    if holdings is None:
+        raise ValueError(f"Yahoo Finance sent back incomplete data for {ticker}, probably because "
+                         "it's busy. Try again in a minute.")
+    return sectors or {}, [(t, row["Name"], row["Holding Percent"]) for t, row in holdings.iterrows()]
+
+
+def get_fund_makeup(ticker: str) -> dict:
+    """How spread out a fund is: the share in its biggest industry and in its 10 biggest companies.
+
+    Looks inside funds that hold other funds. Otherwise VFV.TO would seem to have all its
+    money in one thing (VOO), when it really owns 500 companies. Either number is None when
+    Yahoo doesn't say, which is normal for bond and gold funds.
+    """
+    sectors, holdings = _fund_contents(ticker)
+    companies, unknown, seen = Counter(), 0.0, {}
+    to_check = [(t, name, weight, 1) for t, name, weight in holdings]
+    while to_check:
+        t, name, weight, layer = to_check.pop()
+        if not FUND_NAME.search(name):
+            companies[name] += weight
+            continue
+        if weight >= MIN_WEIGHT_TO_LOOK_INSIDE and layer < MAX_FUND_LAYERS:
+            if t not in seen:
+                seen[t] = _fund_contents(t)[1]
+            inside = seen[t]
+        else:
+            inside = []
+        if inside:
+            to_check += [(t2, name2, weight * w2, layer + 1) for t2, name2, w2 in inside]
+        else:
+            unknown += weight
+    top_ten = sum(weight for _, weight in companies.most_common(10))
+    return {
+        "biggest_sector": max(sectors.values(), default=0) or None,
+        "top_ten": top_ten if companies and unknown <= MAX_UNKNOWN_WEIGHT else None,
+    }
 
 
 def search_tickers(query: str, limit: int = 8) -> list[dict]:

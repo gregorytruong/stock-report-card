@@ -11,16 +11,19 @@ from src import ui
 from src.data import (
     MARKET_TICKER,
     get_company_info,
+    get_fund_makeup,
     get_price_history,
     get_usd_rates,
+    is_fund,
     main_currency,
     rank_matches,
     search_tickers,
 )
-from src.grading import CATEGORIES, build_report_card
+from src.grading import CATEGORIES, FUND_CATEGORIES, build_report_card, format_value
 from src.metrics import (
     annualized_return,
     annualized_volatility,
+    collect_fund_metrics,
     collect_metrics,
     convert_prices,
     drawdown_series,
@@ -84,9 +87,9 @@ WATCHLIST = {
     "MU": "Micron. Memory chips: the RAM and storage in phones, PCs and AI servers.",
     "VST": "Vistra. A US power company running gas, nuclear and solar plants.",
     "OKLO": "Oklo. A nuclear startup designing small reactors. No sales yet, so expect low grades.",
-    "VFV.TO": "Vanguard S&P 500 index fund, in Canadian dollars. Funds don't get an overall grade.",
-    "QQC.TO": "A Nasdaq 100 index fund, in Canadian dollars. Funds don't get an overall grade.",
-    "XEQT.TO": "iShares all-equity fund: thousands of stocks worldwide in one. Funds don't get an overall grade.",
+    "VFV.TO": "Vanguard S&P 500 index fund: 500 big US companies, in Canadian dollars.",
+    "QQC.TO": "A Nasdaq 100 index fund: mostly big US tech companies, in Canadian dollars.",
+    "XEQT.TO": "iShares all-equity fund: thousands of stocks worldwide in one.",
 }
 
 # Ready-made groups of tickers so people can explore without knowing symbols.
@@ -149,6 +152,12 @@ def load_usd_rates(currency: str, period: str):
     return None if currency == "USD" else get_usd_rates(currency, period)
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def load_fund_makeup(ticker: str):
+    """Kept for a day: it can take several downloads, and holdings barely change."""
+    return get_fund_makeup(ticker)
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_stock(ticker: str, period: str):
     prices = get_price_history(ticker, period)
@@ -161,18 +170,20 @@ def load_stock(ticker: str, period: str):
     market_prices = load_market(period)
     market_prices = convert_prices(market_prices[market_prices.index >= prices.index[0]], to_rates=rates)
 
-    sales_currency = main_currency(info.get("financialCurrency") or currency)
-    sales_rate = 1.0
-    if sales_currency != currency:
-        per_usd = [1.0 if r is None else r.iloc[-1] for r in (rates, load_usd_rates(sales_currency, period))]
-        sales_rate = per_usd[0] / per_usd[1]
-
-    metrics = collect_metrics(info, prices, market_prices, sales_rate)
+    if is_fund(info):
+        metrics = collect_fund_metrics(info, load_fund_makeup(ticker), prices, market_prices)
+    else:
+        sales_currency = main_currency(info.get("financialCurrency") or currency)
+        sales_rate = 1.0
+        if sales_currency != currency:
+            per_usd = [1.0 if r is None else r.iloc[-1] for r in (rates, load_usd_rates(sales_currency, period))]
+            sales_rate = per_usd[0] / per_usd[1]
+        metrics = collect_metrics(info, prices, market_prices, sales_rate)
     # The Compare page puts stocks from different countries side by side, so it needs one currency.
     usd_prices = convert_prices(prices, from_rates=rates)
     metrics["annual_return_usd"] = annualized_return(usd_prices)
     metrics["volatility_usd"] = annualized_volatility(usd_prices)
-    return info, prices, market_prices, metrics, build_report_card(metrics)
+    return info, prices, market_prices, metrics, build_report_card(metrics, "fund" if is_fund(info) else "stock")
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -222,8 +233,8 @@ def period_picker():
     st.session_state.period_label = st.session_state.last_period_label  # restore after visiting another page
     st.segmented_control("Returns and risk over the last", list(PERIODS), key="period_label",
                          on_change=keep_choice, args=("period_label",),
-                         help="Changes the returns, the worst drop, beta and the Risk grade. "
-                              "Growth, profitability and valuation always use the latest numbers.")
+                         help="Changes the returns, the worst drop, beta and the Risk grade, plus the "
+                              "Returns grade for funds. The other grades always use the latest numbers.")
 
 
 st.query_params.update(page=page, period=period_label, q=st.session_state.query)
@@ -277,7 +288,9 @@ def show_report(other_matches):
     placeholder.empty()
 
     day_change = prices.iloc[-1] / prices.iloc[-2] - 1
-    subtitle = " · ".join(x for x in (info.get("sector"), info.get("industry")) if x) or "Fund"
+    fund = is_fund(info)
+    parts = ("Fund", info.get("fundFamily")) if fund else (info.get("sector"), info.get("industry"))
+    subtitle = " · ".join(x for x in parts if x)
     currency = info.get("currency") or "USD"
     st.html(ui.header_html(info.get("longName") or ticker, ticker, subtitle,
                            prices.iloc[-1], day_change, currency))
@@ -304,14 +317,15 @@ def show_report(other_matches):
     excess = round(metrics["annual_return"] - metrics["market_annual_return"], 3) + 0.0  # + 0.0 turns -0.0 into 0.0
     cap_currency = main_currency(currency)  # London prices are in pence, but market caps are in pounds
     foreign = cap_currency != "USD"
-    cap_label = f"Market cap ({cap_currency})" if foreign else "Market cap"
+    cap_label = ("Fund size" if fund else "Market cap") + (f" ({cap_currency})" if foreign else "")
+    cap = info.get("totalAssets") if fund else info.get("marketCap")
     # A stock listed partway through the period only has prices since then, so say so.
     period_start = prices.index[-1] - pd.DateOffset(years=int(period[:-1]))
     is_partial = prices.index[0] > period_start + pd.Timedelta(days=30)
     span = f"since {prices.index[0]:%b %Y}" if is_partial else period_label
     under_a_year = (prices.index[-1] - prices.index[0]).days < 350
     st.html(ui.stats_html([
-        (cap_label, ui.format_large_number(info.get("marketCap"), cap_currency), None, True),
+        (cap_label, ui.format_large_number(cap, cap_currency), None, True),
         (f"{'Total' if under_a_year else 'Yearly'} return · {span}", f"{metrics['annual_return']:.1%}",
          f"{excess:+.1%} vs S&P 500" + (f" in {cap_currency}" if foreign else ""), excess >= 0),
         ("Worst drop", f"{metrics['max_drawdown']:.0%}", None, True),
@@ -350,7 +364,7 @@ def compare_page():
     if "compare_input" not in st.session_state:
         st.session_state.compare_input = ", ".join(PRESETS["My watchlist"])
 
-    st.header("Compare stocks")
+    st.header("Compare stocks and funds")
     st.text_input("Tickers, separated by commas", key="compare_input",
                   help="Non-US stocks need their exchange suffix, like ATZ.TO for Aritzia. "
                        "Search by name on the Report card page to find it.")
@@ -367,7 +381,7 @@ def compare_page():
                 st.warning(f"Skipped {plain(t)}: {plain(error)}")
                 continue
             # Grades come first so they fit on a phone without scrolling sideways.
-            row = {"Ticker": t, "Overall": card["overall_grade"]}
+            row = {"Ticker": t, "Kind": "Funds" if is_fund(info) else "Stocks", "Overall": card["overall_grade"]}
             row.update({name: c["grade"] for name, c in card["categories"].items()})
             row["Score"] = card["overall_score"]
             row["Company"] = info.get("shortName") or t
@@ -379,15 +393,43 @@ def compare_page():
     if not rows:
         return
     table = pd.DataFrame(rows)
-    ranked = table[table["Ticker"] != MARKET_TICKER].sort_values("Score", ascending=False, na_position="last")
+    # SPY is always loaded for the chart, but only ranked when someone typed it in.
+    ranked = table[(table["Ticker"] != MARKET_TICKER) | (MARKET_TICKER in tickers)]
+    ranked = ranked.sort_values("Score", ascending=False, na_position="last")
 
-    grade_columns = ["Overall", *CATEGORIES]
-    top_three = ui.top_three_html(ranked)
-    if top_three:  # empty when nothing has an overall grade, e.g. comparing only funds
+    # Stocks and funds are graded on different subjects, so they're ranked separately.
+    groups = [(kind, categories, ranked[ranked["Kind"] == kind])
+              for kind, categories in (("Stocks", list(CATEGORIES)), ("Funds", list(FUND_CATEGORIES)))]
+    groups = [group for group in groups if len(group[2])]
+    if not groups:  # every ticker was skipped
+        return
+    for kind, categories, group in groups:
+        st.subheader(kind)
+        compare_table(group, categories)
+
+    st.subheader("Risk vs. return")
+    st.caption("Each dot is a stock or fund. Higher is better return, further right is a bumpier ride. "
+               "The gray diamond is the S&P 500, so anything above and left of it beat the "
+               "market with less risk. Everything here is converted to US dollars, so different "
+               "countries can be compared.")
+    st.plotly_chart(ui.risk_return_chart(table), width="stretch")
+
+    st.subheader("Strengths at a glance")
+    st.caption("Each shape shows four subject scores. The bigger the shape, the better "
+               "the all-round grade. Click names in the legend to hide or show them.")
+    for tab, (_, categories, group) in zip(st.tabs([kind for kind, _, _ in groups]), groups, strict=True):
+        with tab:
+            st.plotly_chart(ui.radar_chart(group, categories), width="stretch")
+
+
+def compare_table(group: pd.DataFrame, categories: list[str]):
+    """The top three and the full table for one kind (stocks or funds)."""
+    top_three = ui.top_three_html(group)
+    if top_three:  # empty when nothing has an overall grade
         st.html(top_three)
-    score_columns = [f"{name} score" for name in CATEGORIES]
+    columns = ["Ticker", "Overall", *categories, "Score", "Company", "Yearly return", "Volatility"]
     st.dataframe(
-        ranked.drop(columns=score_columns).style.map(ui.grade_cell_style, subset=grade_columns),
+        group[columns].style.map(ui.grade_cell_style, subset=["Overall", *categories]),
         hide_index=True, width="stretch",
         column_config={
             "Ticker": st.column_config.TextColumn(width=72, pinned=True),
@@ -395,25 +437,16 @@ def compare_page():
             "Growth": st.column_config.TextColumn(width=58),
             "Profitability": st.column_config.TextColumn("Profit", width=54, help="Profitability"),
             "Valuation": st.column_config.TextColumn("Value", width=54, help="Valuation"),
+            "Fees": st.column_config.TextColumn(width=50),
+            "Diversification": st.column_config.TextColumn("Spread", width=58, help="Diversification"),
+            "Returns": st.column_config.TextColumn(width=60),
             "Risk": st.column_config.TextColumn(width=48),
             "Score": st.column_config.ProgressColumn(width=120, min_value=0, max_value=100, format="%.0f"),
-            "Company": st.column_config.TextColumn(width=190),
+            "Company": st.column_config.TextColumn("Name", width=190),
             "Yearly return": st.column_config.NumberColumn("Yearly return (USD)", format="percent"),
             "Volatility": st.column_config.NumberColumn("Volatility (USD)", format="percent"),
         },
     )
-
-    st.subheader("Risk vs. return")
-    st.caption("Each dot is a stock. Higher is better return, further right is a bumpier ride. "
-               "The gray diamond is the S&P 500, so anything above and left of it beat the "
-               "market with less risk. Everything here is converted to US dollars, so stocks from "
-               "different countries can be compared.")
-    st.plotly_chart(ui.risk_return_chart(table), width="stretch")
-
-    st.subheader("Strengths at a glance")
-    st.caption("Each shape shows a stock's four category scores. The bigger the shape, the better "
-               "the all-round grade. Click names in the legend to hide or show them.")
-    st.plotly_chart(ui.radar_chart(ranked, list(CATEGORIES)), width="stretch")
 
 
 # -------------------------------------------------------------- Methodology
@@ -431,15 +464,14 @@ the overall grade is the average of the four categories.
     st.html(ui.grade_table_html())
     st.caption("If a stock gets an A or B overall but a D or F in one subject, the verdict says so, "
                'like "Strong, but risky".')
-    rows = [
-        {"Category": name, "Metric": label,
-         "Worst (score 0)": worst, "Best (score 100)": best,
-         "Unit": "percent" if kind == "pct" else "ratio"}
-        for name, rules in CATEGORIES.items()
-        for label, _, worst, best, kind in rules
-    ]
-    st.subheader("Cutoffs")
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    for title, categories in (("Cutoffs for stocks", CATEGORIES), ("Cutoffs for funds", FUND_CATEGORIES)):
+        st.subheader(title)
+        st.dataframe(pd.DataFrame([
+            {"Category": name, "Metric": label,
+             "Worst (score 0)": format_value(worst, kind), "Best (score 100)": format_value(best, kind)}
+            for name, rules in categories.items()
+            for label, _, worst, best, kind in rules
+        ]), hide_index=True, width="stretch")
     st.markdown(
         """
 **Growth:** did the company sell more and earn more in its latest quarter than in the same
@@ -465,10 +497,23 @@ US company:
   hasn't happened yet. A company losing money gets the worst score.
 - **Volatility, best at 15% a year.** That's close to how much the S&P 500 itself swings
   in a typical year. At 60%, the price can halve or double within a year.
-- **Funds get no overall grade.** An index fund like SPY has no sales or profit of its own,
-  so it would be graded on risk alone and beat every real company. I found that bug while
-  testing the Compare page, so now a stock needs Growth or Profitability data to get an
-  overall grade.
+
+**Funds are graded differently.** An index fund like SPY has no sales or profit of its own.
+I first left funds without a grade, because on risk alone they beat every real company. Now
+they get their own four subjects, and the Compare page ranks them apart from stocks:
+
+- **Fees, best at 0.10% a year.** Broad index funds cost about that or less. At 1%, a
+  $10,000 investment costs about $100 every year, whether it goes up or down.
+- **Diversification.** The share in its biggest industry (best at 20%) and in its 10 biggest
+  companies (best at 20%). If a fund holds other funds, the app looks inside those. It doesn't
+  look at countries, so a fund with only Canadian or US companies doesn't lose marks for that.
+- **Returns, best at 12% a year.** That's a little above the S&P 500's long-run average of about
+  10%. This depends a lot on the time period you pick, and past returns don't predict future ones.
+- **Risk.** The same as for stocks. Most broad funds do well, because owning lots of
+  companies smooths out the bumps.
+
+The cutoffs are meant for funds that own stocks. Bond and gold funds have no companies to
+spread across, so they get grades for the other subjects but no overall grade.
 
 **Currencies.** Non-US stocks are compared with the S&P 500 in the stock's own currency, so a
 change in the exchange rate doesn't look like the stock beating or losing to the market. The

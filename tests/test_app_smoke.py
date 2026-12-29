@@ -31,7 +31,10 @@ COMPANIES = {
              "marketCap": 2e9, "revenueGrowth": -0.2, "earningsGrowth": -0.9, "profitMargins": -0.3,
              "returnOnEquity": -0.4, "trailingPE": None, "trailingEps": -2.1, "forwardPE": -15.0},
     # A fund: no sector, no company fundamentals at all.
-    "SPYX": {"longName": "Some Index Fund", "currency": "USD"},
+    "SPYX": {"longName": "Some Index Fund", "currency": "USD", "quoteType": "ETF", "netExpenseRatio": 0.09,
+             "fundFamily": "Some Family", "totalAssets": 5e9},
+    # A bond fund: Yahoo doesn't list companies or industries.
+    "BONDX": {"longName": "Some Bond Fund", "currency": "USD", "quoteType": "ETF", "netExpenseRatio": 0.09},
     # Non-US stock priced in Canadian dollars.
     "ATZ.TO": {"longName": "Aritzia Inc.", "sector": "Consumer Cyclical", "industry": "Apparel Retail",
                "currency": "CAD", "marketCap": 6e9, "revenueGrowth": 0.1, "profitMargins": 0.05,
@@ -44,7 +47,7 @@ COMPANIES = {
     # Priced in pence, with the market cap in pounds.
     "SHEL.L": {"longName": "Shell plc", "currency": "GBp", "marketCap": 2.1e11, "profitMargins": 0.1},
     # A Canadian S&P 500 fund: SPY's price converted to Canadian dollars.
-    "VFV.TO": {"longName": "S&P 500 Fund", "currency": "CAD"},
+    "VFV.TO": {"longName": "S&P 500 Fund", "currency": "CAD", "quoteType": "ETF", "netExpenseRatio": 0.09},
     # Listed only a year ago.
     "NEWCO": {"longName": "New Company", "currency": "USD", "profitMargins": 0.1},
     # Yahoo sometimes returns keys with empty values.
@@ -81,6 +84,8 @@ def fake_yahoo(monkeypatch):
     monkeypatch.setattr(data, "get_price_history", fake_history)
     monkeypatch.setattr(data, "get_usd_rates", fake_usd_rates)
     monkeypatch.setattr(data, "get_company_info", lambda t: dict(COMPANIES.get(t, {})))
+    monkeypatch.setattr(data, "get_fund_makeup", lambda t: {"biggest_sector": None, "top_ten": None}
+                        if t == "BONDX" else {"biggest_sector": 0.36, "top_ten": 0.37})
     monkeypatch.setattr(data, "search_tickers", lambda q, limit=8: [])
     st.cache_data.clear()
     yield
@@ -103,7 +108,7 @@ def errors(at):
     return [unescape(e.value) for e in at.error]
 
 
-@pytest.mark.parametrize("ticker", ["AAPL", "LOSS", "SPYX", "ATZ.TO", "BLANK"])
+@pytest.mark.parametrize("ticker", ["AAPL", "LOSS", "SPYX", "BONDX", "ATZ.TO", "BLANK"])
 @pytest.mark.parametrize("period", ["1Y", "5Y", "10Y"])
 def test_report_card_loads(ticker, period):
     at = run_app(q=ticker, period=period)
@@ -137,12 +142,10 @@ def test_compare_page_ranks_stocks_and_skips_bad_ones():
     assert not at.exception
     skipped = " ".join(w.value for w in at.warning)
     assert "GONE" in skipped and "NOPE" in skipped
-    table = at.dataframe[0].value
-    assert set(table["Ticker"]) == {"AAPL", "LOSS", "SPYX", "ATZ.TO"}
-    graded = list(table["Score"].dropna())
-    assert graded == sorted(graded, reverse=True)  # best first
-    assert table["Score"].isna().sum() == 1 and pd.isna(table["Score"].iloc[-1])  # the fund: no score, last
-    assert "SPY" not in list(table["Ticker"])  # the market benchmark isn't ranked
+    stocks, funds = at.dataframe[0].value, at.dataframe[1].value
+    assert set(stocks["Ticker"]) == {"AAPL", "LOSS", "ATZ.TO"}
+    assert list(stocks["Score"]) == sorted(stocks["Score"], reverse=True)  # best first
+    assert list(funds["Ticker"]) == ["SPYX"]  # and SPY, the benchmark, isn't ranked
 
 
 def test_compare_page_with_one_stock():
@@ -176,10 +179,37 @@ def test_theme_in_the_url_wins():
     assert at.toggle[0].value is False  # the Dark mode switch is off in light mode
 
 
-def test_compare_page_ranks_a_fund_below_real_companies():
+def test_compare_page_ranks_funds_apart_from_stocks():
     at = run_app(page="Compare")
-    at.text_input(key="compare_input").set_value("SPYX, AAPL").run()
-    assert list(at.dataframe[0].value["Ticker"]) == ["AAPL", "SPYX"]
+    at.text_input(key="compare_input").set_value("SPYX, AAPL, BONDX").run()
+    assert not at.exception
+    stocks, funds = at.dataframe[0].value, at.dataframe[1].value
+    assert list(stocks["Ticker"]) == ["AAPL"] and "Growth" in stocks and "Fees" not in stocks
+    assert set(funds["Ticker"]) == {"SPYX", "BONDX"} and "Fees" in funds and "Growth" not in funds
+
+
+def test_compare_page_ranks_spy_only_when_asked():
+    at = run_app(page="Compare")
+    at.text_input(key="compare_input").set_value("SPY, AAPL").run()
+    assert "SPY" in " ".join(" ".join(d.value["Ticker"]) for d in at.dataframe)
+
+
+def test_compare_page_when_every_ticker_is_bad():
+    at = run_app(page="Compare")
+    at.text_input(key="compare_input").set_value("NOPE").run()
+    assert not at.exception
+
+
+def test_fund_report_card_uses_fund_subjects():
+    html = page_html(run_app(q="SPYX"))
+    assert all(name in html for name in ("Fees", "Diversification", "Returns", "Risk"))
+    assert "Profitability" not in html and "No overall score" not in html
+    assert "Fund size" in html and "$5.00B" in html and "Some Family" in html
+
+
+def test_bond_fund_gets_subject_grades_but_no_overall():
+    html = page_html(run_app(q="BONDX"))
+    assert "normal for bond and gold funds" in html and "No overall score" in html
 
 
 def test_terms_and_privacy_page_loads():

@@ -5,7 +5,7 @@
 
 **Live demo: [stock-report-card.streamlit.app](https://stock-report-card.streamlit.app)**
 
-Type in a company, get a report card. The app pulls the stock from Yahoo Finance (US or
+Type in a company or a fund, get a report card. The app pulls the stock from Yahoo Finance (US or
 not: Aritzia on the Toronto exchange works too) and grades it **A to F** in four subjects:
 **growth, profitability, valuation and risk**. Each grade comes with a one-line comment,
 and the risk numbers are measured against the S&P 500.
@@ -42,6 +42,19 @@ which is the mix of stocks and index funds I actually follow.
 | Profitability | Profit margin, return on equity | Does it actually make money? |
 | Valuation | P/E (trailing + forward), price-to-sales | Is the stock cheap or expensive for what it earns? |
 | Risk | Volatility, max drawdown, beta | How bumpy is the ride? |
+
+Funds have no sales or profit of their own, so they get different subjects, and the Compare
+page ranks them separately:
+
+| Category | Metrics | What it tells you |
+|---|---|---|
+| Fees | Expense ratio | How much does it cost to own? |
+| Diversification | Share in its biggest industry and 10 biggest companies | Is the money spread out? |
+| Returns | Average yearly return | How has it done? |
+| Risk | Same as for stocks | How bumpy is the ride? |
+
+For funds that hold other funds (like VFV and XEQT), the app looks inside those to find the
+real companies.
 
 Each metric is scaled to a **0-100 score** between a "worst" and "best" cutoff.
 Categories average their metrics, and the overall grade averages the categories.

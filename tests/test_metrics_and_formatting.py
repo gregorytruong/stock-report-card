@@ -11,6 +11,7 @@ from src.metrics import (
     annualized_return,
     annualized_volatility,
     beta,
+    collect_fund_metrics,
     collect_metrics,
     convert_prices,
     growth_of_10k,
@@ -149,3 +150,12 @@ def test_beta_ignores_days_when_only_one_market_was_open():
 
 def test_under_a_year_of_prices_is_not_stretched_to_a_year():
     assert annualized_return(make_prices(np.linspace(100, 130, 90))) == pytest.approx(0.30)
+
+
+def test_fund_fee_is_a_percent_and_short_history_is_not_graded():
+    makeup = {"biggest_sector": 0.3, "top_ten": None}
+    old = collect_fund_metrics({"netExpenseRatio": 0.2}, makeup, wobbly_prices(1, 400), wobbly_prices(2, 400))
+    new = collect_fund_metrics({}, makeup, wobbly_prices(1, 100), wobbly_prices(2, 100))
+    assert old["fee"] == pytest.approx(0.002) and old["graded_return"] == old["annual_return"]
+    assert new["fee"] is None and new["graded_return"] is None
+    assert old["biggest_sector"] == 0.3

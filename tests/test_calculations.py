@@ -74,6 +74,25 @@ def test_fund_with_a_pe_ratio_still_gets_no_overall_grade():
     assert fund["overall_score"] is None
 
 
+def test_fund_grades():
+    # Close to VFV.TO's real numbers.
+    metrics = {"fee": 0.0009, "biggest_sector": 0.36, "top_ten": 0.37, "graded_return": 0.13,
+               "volatility": 0.16, "max_drawdown": -0.22, "beta": 0.96}
+    card = build_report_card(metrics, "fund")
+    assert {name: c["grade"] for name, c in card["categories"].items()} == {
+        "Fees": "A", "Diversification": "C", "Returns": "A", "Risk": "A"}
+    assert card["overall_grade"] == "A"
+    assert card["categories"]["Fees"]["details"][0]["Value"] == "0.09%"
+
+
+@pytest.mark.parametrize("missing", ["fee", "biggest_sector", "graded_return"])
+def test_fund_needs_all_four_subjects_for_an_overall_grade(missing):
+    # A gold fund has no companies, so it used to get an A without a diversification grade.
+    metrics = {"fee": 0.001, "biggest_sector": 0.3, "graded_return": 0.1, "volatility": 0.15}
+    assert build_report_card(metrics, "fund")["overall_score"] is not None
+    assert build_report_card({**metrics, missing: None}, "fund")["overall_score"] is None
+
+
 def test_validate_prices_rejects_stock_that_stopped_trading():
     # Like EA, whose last trade on Yahoo Finance was months ago.
     prices = make_prices([100.0] * 100, start="2026-01-01")
