@@ -28,9 +28,29 @@ CATEGORIES = {
     ],
 }
 
-# The overall grade needs data in at least this many of the four categories.
-MIN_CATEGORIES_FOR_OVERALL = 2
-BUSINESS_CATEGORIES = ("Growth", "Profitability")
+# Funds have no sales or profit of their own, so they get different subjects. Risk is the same.
+FUND_CATEGORIES = {
+    "Fees": [
+        ("Yearly fee (expense ratio)", "fee", 0.0100, 0.0010, "fee"),
+    ],
+    "Diversification": [
+        ("Share in its biggest industry", "biggest_sector", 0.60, 0.20, "pct"),
+        ("Share in its 10 biggest companies", "top_ten", 0.70, 0.20, "pct"),
+    ],
+    "Returns": [
+        ("Average yearly return", "graded_return", 0.00, 0.12, "pct"),
+    ],
+    "Risk": CATEGORIES["Risk"],
+}
+
+# Funds need all four: the cutoffs are meant for stock funds, and a gold or bond fund (which
+# has no companies to spread across) would otherwise get an A without anyone checking that.
+# For each kind: its categories, how many need data for an overall grade, and which ones
+# matter so much that at least one of them has to be there.
+KINDS = {
+    "stock": (CATEGORIES, 2, ("Growth", "Profitability")),
+    "fund": (FUND_CATEGORIES, 4, tuple(FUND_CATEGORIES)),
+}
 
 # One plain-English sentence per category and grade, so the comment always fits the letter.
 SUMMARIES = {
@@ -56,6 +76,27 @@ SUMMARIES = {
         "F": "Very expensive: investors are paying a lot for each dollar of profit, "
              "usually because they expect big future growth.",
     },
+    "Fees": {
+        "A": "Very cheap to own.",
+        "B": "Cheap to own.",
+        "C": "Fees are middling. Similar funds may cost less.",
+        "D": "Fees are on the high side.",
+        "F": "Expensive to own. High fees eat into your money every year.",
+    },
+    "Diversification": {
+        "A": "Spread across many companies and industries.",
+        "B": "Well spread out, with a tilt toward its biggest holdings.",
+        "C": "A big share sits in one industry or a few large companies.",
+        "D": "Concentrated: a lot rides on one industry or a few companies.",
+        "F": "Very concentrated in one industry or a few companies.",
+    },
+    "Returns": {
+        "A": "Strong returns over this time period.",
+        "B": "Good returns over this time period.",
+        "C": "Decent returns over this time period.",
+        "D": "Low returns over this time period.",
+        "F": "Little or no growth over this time period.",
+    },
     "Risk": {
         "A": "The price has been relatively steady.",
         "B": "The price has been fairly steady.",
@@ -64,7 +105,9 @@ SUMMARIES = {
         "F": "Big price swings and deep drops. Expect a bumpy ride.",
     },
 }
-NO_DATA_SUMMARY = "Yahoo Finance doesn't have this data (common for funds and very young companies)."
+NO_DATA_SUMMARY = "Yahoo Finance doesn't have this data."
+NO_HOLDINGS_SUMMARY = ("Yahoo Finance doesn't list its companies (normal for bond and gold funds), "
+                       "so there's no overall grade.")
 LOSING_MONEY_SUMMARY = "The company is losing money, so there are no profits to back up the price."
 
 
@@ -93,7 +136,9 @@ def letter_grade(score):
 
 
 def summary_for(category, score):
-    return NO_DATA_SUMMARY if score is None else SUMMARIES[category][letter_grade(score)]
+    if score is None:
+        return NO_HOLDINGS_SUMMARY if category == "Diversification" else NO_DATA_SUMMARY
+    return SUMMARIES[category][letter_grade(score)]
 
 
 def _is_losing_money(metrics):
@@ -107,7 +152,7 @@ def format_value(value, kind):
         return "No data"
     if math.isinf(value):
         return "N/A (losing money)"
-    return f"{value:.1%}" if kind == "pct" else f"{value:.2f}"
+    return {"pct": f"{value:.1%}", "fee": f"{value:.2%}"}.get(kind, f"{value:.2f}")
 
 
 def _average(scores):
@@ -115,13 +160,14 @@ def _average(scores):
     return sum(scores) / len(scores) if scores else None
 
 
-def build_report_card(metrics: dict) -> dict:
-    """Score every category and the stock overall.
+def build_report_card(metrics: dict, kind: str = "stock") -> dict:
+    """Score every category and the stock or fund overall. kind is "stock" or "fund".
 
     Returns {"categories": {name: {...}}, "overall_score": float, "overall_grade": str}.
     """
+    all_rules, min_categories, key_categories = KINDS[kind]
     categories = {}
-    for name, rules in CATEGORIES.items():
+    for name, rules in all_rules.items():
         details = []
         for label, key, worst, best, kind in rules:
             value = metrics.get(key)
@@ -144,12 +190,11 @@ def build_report_card(metrics: dict) -> dict:
             "details": details,
         }
 
-    # A fair overall grade needs at least two categories with data, and one of them must
-    # be Growth or Profitability. Funds (like SPY) only have Risk and sometimes a P/E, and
-    # grading them on that alone would let them outrank real companies.
+    # A fair overall grade needs enough categories, including one that really matters. If a
+    # stock could be graded on risk alone, something calm but unknown would beat real companies.
     scored = [c["score"] for c in categories.values() if c["score"] is not None]
-    has_business_data = any(categories[name]["score"] is not None for name in BUSINESS_CATEGORIES)
-    enough = len(scored) >= MIN_CATEGORIES_FOR_OVERALL and has_business_data
+    has_key_data = any(categories[name]["score"] is not None for name in key_categories)
+    enough = len(scored) >= min_categories and has_key_data
     overall_score = _average(scored) if enough else None
     return {
         "categories": categories,

@@ -46,7 +46,8 @@ VERDICTS = {
 }
 # A good overall grade can hide a bad subject, so then the verdict names it instead:
 # "Strong, but risky" rather than "Strong all-rounder" next to an F in Risk.
-WEAK_SPOTS = {"Growth": "slow-growing", "Profitability": "low-profit", "Valuation": "expensive", "Risk": "risky"}
+WEAK_SPOTS = {"Growth": "slow-growing", "Profitability": "low-profit", "Valuation": "expensive", "Risk": "risky",
+              "Fees": "costly to own", "Diversification": "concentrated", "Returns": "low-return"}
 
 
 def verdict_for(card: dict) -> str:
@@ -231,7 +232,7 @@ def grade_chip(grade: str) -> str:
 
 
 def hero_html() -> str:
-    return '<p class="rc-hero">Any stock, graded A to F in growth, profitability, valuation and risk.</p>'
+    return '<p class="rc-hero">Any stock or fund, graded A to F in the four things that matter most.</p>'
 
 
 def format_price(value, currency="USD") -> str:
@@ -325,7 +326,7 @@ def skeleton_html() -> str:
 
 
 def top_three_html(ranked: pd.DataFrame) -> str:
-    """The top three stocks as a short class ranking."""
+    """The top three stocks or funds as a short class ranking."""
     top = ranked[ranked["Score"].notna()].head(3).to_dict("records")
     if not top:
         return ""
@@ -501,7 +502,7 @@ def risk_return_chart(table: pd.DataFrame) -> go.Figure:
 def radar_chart(table: pd.DataFrame, categories) -> go.Figure:
     """One outline per stock across the four category scores. Bigger shape = better stock.
 
-    Stocks missing a category (common for funds) are left out, since a gap would
+    Anything missing a category (common for bond funds) is left out, since a gap would
     look like a score of zero.
     """
     palette = T.SERIES

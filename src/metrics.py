@@ -12,6 +12,9 @@ TRADING_DAYS_PER_YEAR = 252
 # apart than this, at least one is wrong, so the margin isn't graded.
 MAX_MARGIN_GAP = 0.05
 
+# A fund needs about a year of prices before its returns are graded.
+MIN_DAYS_TO_GRADE_RETURNS = 350
+
 
 def daily_returns(prices: pd.Series) -> pd.Series:
     """Percent change from one day to the next (0.01 means +1%)."""
@@ -102,6 +105,17 @@ def _clean_pe(value):
     return math.inf if value <= 0 else value
 
 
+def _price_metrics(prices: pd.Series, market_prices: pd.Series) -> dict:
+    """The numbers we calculate ourselves from the price history, for stocks and funds alike."""
+    return {
+        "volatility": annualized_volatility(prices),
+        "max_drawdown": max_drawdown(prices),
+        "beta": beta(prices, market_prices),
+        "annual_return": annualized_return(prices),
+        "market_annual_return": annualized_return(market_prices),
+    }
+
+
 def _price_to_sales(info: dict, sales_rate: float):
     """Market cap / yearly sales, with both in the same currency.
 
@@ -143,13 +157,20 @@ def collect_metrics(info: dict, prices: pd.Series, market_prices: pd.Series, sal
         "trailing_pe": trailing_pe,
         "forward_pe": _clean_pe(info.get("forwardPE")),
         "price_to_sales": _price_to_sales(info, sales_rate),
-        # Risk is calculated by us from the price history.
-        "volatility": annualized_volatility(prices),
-        "max_drawdown": max_drawdown(prices),
-        "beta": beta(prices, market_prices),
-        # Not graded, but shown for context.
-        "annual_return": annualized_return(prices),
-        "market_annual_return": annualized_return(market_prices),
+        **_price_metrics(prices, market_prices),
         # Metrics left out because Yahoo's own numbers disagree.
         "conflicts": ["profit_margin"] if margin_conflicts else [],
+    }
+
+
+def collect_fund_metrics(info: dict, makeup: dict, prices: pd.Series, market_prices: pd.Series) -> dict:
+    """The same as collect_metrics, but for funds. makeup comes from get_fund_makeup."""
+    fee = _number(info.get("netExpenseRatio"))  # Yahoo sends 0.09 for 0.09%
+    numbers = _price_metrics(prices, market_prices)
+    long_enough = (prices.index[-1] - prices.index[0]).days >= MIN_DAYS_TO_GRADE_RETURNS
+    return {
+        "fee": None if fee is None else fee / 100,
+        **makeup,
+        "graded_return": numbers["annual_return"] if long_enough else None,
+        **numbers,
     }
