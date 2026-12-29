@@ -44,6 +44,18 @@ VERDICTS = {
     "F": "Struggling",
     "N/A": "Not enough data",
 }
+# A good overall grade can hide a bad subject, so then the verdict names it instead:
+# "Strong, but risky" rather than "Strong all-rounder" next to an F in Risk.
+WEAK_SPOTS = {"Growth": "slow-growing", "Profitability": "low-profit", "Valuation": "expensive", "Risk": "risky"}
+
+
+def verdict_for(card: dict) -> str:
+    """The line under the overall grade."""
+    grade = card["overall_grade"]
+    weak = [WEAK_SPOTS[name] for name, c in card["categories"].items() if c["grade"] in ("D", "F")]
+    if grade in ("A", "B") and weak:
+        return f"{'Excellent' if grade == 'A' else 'Strong'}, but {' and '.join(weak)}"
+    return VERDICTS.get(grade, "")
 
 
 class _Palette(threading.local):
@@ -104,12 +116,13 @@ h1.rc-brand {{ font-size: clamp(1.4rem, 3vw, 1.9rem); line-height: 1.2; margin: 
 [data-testid="stMainBlockContainer"] {{ max-width: 1080px; padding-top: 3.5rem; padding-bottom: 4rem; }}
 
 /* Company header */
-.rc-header {{ display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap;
+.rc-header {{ display: flex; justify-content: space-between; align-items: flex-end;
   gap: 12px 24px; margin: 10px 0 14px; padding-bottom: 14px; border-bottom: 1px solid {T.BORDER}; }}
 .rc-name {{ font-family: {SERIF}; font-size: clamp(1.6rem, 3vw, 2.2rem); font-weight: 700;
   line-height: 1.15; color: {T.TEXT}; }}
 .rc-sub {{ margin-top: 6px; font-size: .9rem; color: {T.MUTED}; }}
 .rc-sub .tk {{ font-family: {MONO}; color: {T.TEXT}; font-weight: 500; margin-right: 10px; }}
+.rc-price, .rc-change {{ white-space: nowrap; }}
 .rc-price {{ font-family: {MONO}; font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 500;
   text-align: right; color: {T.TEXT}; }}
 .rc-change {{ font-family: {MONO}; font-size: .88rem; text-align: right; margin-top: 2px; }}
@@ -200,6 +213,7 @@ table.rc-table td {{ padding: 10px 12px; border-bottom: 1px solid {T.TRACK}; col
   .rc-score {{ min-width: 0; }}
   .rc-rank .row {{ grid-template-columns: 26px 70px 1fr auto; }}
   .rc-rank .co {{ display: none; }}
+  .rc-header {{ flex-wrap: wrap; }}
   .rc-price, .rc-change {{ text-align: left; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
@@ -280,7 +294,7 @@ def scorecard_html(card: dict) -> str:
       <div class="rc-overall">
         <div class="rc-label">Overall</div>
         <div class="big" style="color:{grade_color(grade)}">{grade}</div>
-        <div class="verdict">{VERDICTS.get(grade, "")}</div>
+        <div class="verdict">{verdict_for(card)}</div>
         <div class="score">{overall_text}</div>
       </div>
       <table class="rc-subjects">

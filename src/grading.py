@@ -32,30 +32,40 @@ CATEGORIES = {
 MIN_CATEGORIES_FOR_OVERALL = 2
 BUSINESS_CATEGORIES = ("Growth", "Profitability")
 
-# One plain-English sentence per category for a high, middle, or low score.
+# One plain-English sentence per category and grade, so the comment always fits the letter.
 SUMMARIES = {
-    "Growth": (
-        "Sales and profits are growing quickly.",
-        "Growing at a moderate pace.",
-        "Growth is slow, or the business is shrinking.",
-    ),
-    "Profitability": (
-        "Keeps a large share of its sales as profit.",
-        "Decently profitable.",
-        "Keeps little of its sales as profit, or is losing money.",
-    ),
-    "Valuation": (
-        "The price looks cheap compared to what the company earns.",
-        "The price looks fair compared to what the company earns.",
-        "Expensive: investors are paying a lot for each dollar of profit, "
-        "usually because they expect big future growth.",
-    ),
-    "Risk": (
-        "The price has been relatively steady.",
-        "A normal amount of ups and downs.",
-        "Big price swings and deep drops. Expect a bumpy ride.",
-    ),
+    "Growth": {
+        "A": "Sales and profits are growing quickly.",
+        "B": "Growing at a healthy pace.",
+        "C": "Growing at a moderate pace.",
+        "D": "Weak growth: sales or profits aren't rising much.",
+        "F": "Barely growing, or shrinking.",
+    },
+    "Profitability": {
+        "A": "Keeps a large share of its sales as profit.",
+        "B": "Solidly profitable.",
+        "C": "Decently profitable.",
+        "D": "Profits are on the low side.",
+        "F": "Keeps little of its sales as profit, or is losing money.",
+    },
+    "Valuation": {
+        "A": "The price looks cheap compared to what the company earns.",
+        "B": "The price looks reasonable compared to what the company earns.",
+        "C": "The price is a little high compared to what the company earns.",
+        "D": "The price looks expensive compared to what the company earns.",
+        "F": "Very expensive: investors are paying a lot for each dollar of profit, "
+             "usually because they expect big future growth.",
+    },
+    "Risk": {
+        "A": "The price has been relatively steady.",
+        "B": "The price has been fairly steady.",
+        "C": "A normal amount of ups and downs.",
+        "D": "Bigger price swings than most stocks.",
+        "F": "Big price swings and deep drops. Expect a bumpy ride.",
+    },
 }
+NO_DATA_SUMMARY = "Yahoo Finance doesn't have this data (common for funds and very young companies)."
+LOSING_MONEY_SUMMARY = "The company is losing money, so there are no profits to back up the price."
 
 
 def score_metric(value, worst, best):
@@ -83,14 +93,13 @@ def letter_grade(score):
 
 
 def summary_for(category, score):
-    if score is None:
-        return "Yahoo Finance doesn't have this data (common for funds and ETFs)."
-    high, mid, low = SUMMARIES[category]
-    if score >= 65:
-        return high
-    if score >= 40:
-        return mid
-    return low
+    return NO_DATA_SUMMARY if score is None else SUMMARIES[category][letter_grade(score)]
+
+
+def _is_losing_money(metrics):
+    """True when neither P/E ratio has any profit behind it (see _clean_pe in metrics.py)."""
+    trailing, forward = metrics.get("trailing_pe"), metrics.get("forward_pe")
+    return trailing == math.inf and forward in (None, math.inf)
 
 
 def format_value(value, kind):
@@ -125,10 +134,13 @@ def build_report_card(metrics: dict) -> dict:
                 }
             )
         category_score = _average(d["Score"] for d in details)
+        summary = summary_for(name, category_score)
+        if name == "Valuation" and _is_losing_money(metrics):
+            summary = LOSING_MONEY_SUMMARY
         categories[name] = {
             "score": category_score,
             "grade": letter_grade(category_score),
-            "summary": summary_for(name, category_score),
+            "summary": summary,
             "details": details,
         }
 

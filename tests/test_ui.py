@@ -1,9 +1,10 @@
 """Checks the HTML and chart helpers without running the app."""
 
 import pandas as pd
+import pytest
 
 from src.grading import build_report_card
-from src.ui import THEMES, _label_spots, _rgba, grade_chip, radar_chart, scorecard_html, top_three_html
+from src.ui import THEMES, _label_spots, _rgba, grade_chip, radar_chart, scorecard_html, top_three_html, verdict_for
 
 
 def test_rgba_converts_hex():
@@ -107,3 +108,18 @@ def test_chart_labels_pick_different_sides_when_dots_overlap():
     spots = _label_spots([0.17, 0.173, 0.90], [0.10, 0.105, 0.50], ["VFV.TO", "S&P 500", "OKLO"])
     assert spots[0] != spots[1]
     assert _label_spots([0.2], [0.1], ["AAPL"]) == ["top center"]
+
+
+@pytest.mark.parametrize(("overall", "grades", "verdict"), [
+    ("B", "AABF", "Strong, but risky"),              # Nvidia
+    ("B", "ABDD", "Strong, but expensive and risky"),
+    ("A", "AAAF", "Excellent, but risky"),
+    ("B", "BBCB", "Strong all-rounder"),
+    ("A", "AAAA", "Top of the class"),
+    ("C", "FDAB", "Middle of the pack"),
+    ("F", "AFFF", "Struggling"),
+])
+def test_verdict_names_the_weak_subject(overall, grades, verdict):
+    names = ("Growth", "Profitability", "Valuation", "Risk")
+    card = {"overall_grade": overall, "categories": {n: {"grade": g} for n, g in zip(names, grades, strict=True)}}
+    assert verdict_for(card) == verdict
