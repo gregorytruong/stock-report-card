@@ -1,6 +1,6 @@
 # App-wide look: colors, fonts and toolbar. Streamlit reads this automatically.
 # There are two palettes. Visitors start on their device's setting and can flip
-# between them with the "Dark mode" switch in the sidebar.
+# between them with the "Dark mode" switch at the top.
 
 [theme]
 showWidgetBorder = true
@@ -18,9 +18,6 @@ secondaryBackgroundColor = "#1E2125"
 textColor = "#E9E5DB"
 borderColor = "#353940"
 
-[theme.dark.sidebar]
-backgroundColor = "#1B1D20"
-
 # Day: warm paper with ink-blue accents, like a printed report card.
 [theme.light]
 primaryColor = "#1F4E79"
@@ -28,9 +25,6 @@ backgroundColor = "#F3F0E8"
 secondaryBackgroundColor = "#E9E4D9"
 textColor = "#1C1E21"
 borderColor = "#D3CCBE"
-
-[theme.light.sidebar]
-backgroundColor = "#ECE8DE"
 
 [client]
 toolbarMode = "minimal"

@@ -20,7 +20,7 @@ THEMES = {
         "STOCK_COLOR": "#8FB3D9", "MARKET_COLOR": "#7D8187",
         "GAIN_COLOR": "#86B98F", "LOSS_COLOR": "#E0887E",
         "TEXT": "#E9E5DB", "MUTED": "#9C988F",
-        "BG": "#17191C", "PANEL": "#1E2125", "SIDEBAR": "#1B1D20",
+        "BG": "#17191C", "PANEL": "#1E2125",
         "BORDER": "#353940", "TRACK": "#2B2F34", "GRID": "#2B2F34",
         "SERIES": ["#8FB3D9", "#E0887E", "#AFC285", "#D8B56A", "#B9B4A9", "#7FB7B3", "#C9A27E", "#9EA3C0"],
     },
@@ -30,7 +30,7 @@ THEMES = {
         "STOCK_COLOR": "#1F4E79", "MARKET_COLOR": "#8C8F94",
         "GAIN_COLOR": "#2E6B3F", "LOSS_COLOR": "#A3332B",
         "TEXT": "#1C1E21", "MUTED": "#5F6166",
-        "BG": "#F3F0E8", "PANEL": "#FAF8F3", "SIDEBAR": "#ECE8DE",
+        "BG": "#F3F0E8", "PANEL": "#FAF8F3",
         "BORDER": "#D3CCBE", "TRACK": "#E4DED2", "GRID": "#E2DCD0",
         "SERIES": ["#1F4E79", "#A3332B", "#58743A", "#94701E", "#4B5563", "#2F6F73", "#7A4E2D", "#5A5F86"],
     },
@@ -96,13 +96,12 @@ h1, h2, h3 {{ font-family: {SERIF} !important; font-weight: 700 !important; lett
 .rc-num {{ font-family: {MONO}; font-variant-numeric: tabular-nums; }}
 
 /* Top bar */
-.rc-brand {{ font-family: {SERIF}; font-weight: 700; font-size: 1.25rem; color: {T.TEXT}; }}
+h1.rc-brand {{ font-size: clamp(1.4rem, 3vw, 1.9rem); line-height: 1.2; margin: 0; padding: 0;
+  color: {T.TEXT}; white-space: nowrap; }}
+.rc-hero {{ color: {T.MUTED}; margin: 0; line-height: 1.5; }}
 
-/* Masthead */
-.rc-hero {{ padding: 4px 0 18px; border-bottom: 1px solid {T.BORDER}; margin-bottom: 18px; }}
-.rc-hero h1 {{ font-size: clamp(1.9rem, 4vw, 2.7rem); line-height: 1.1; margin: 6px 0 10px; padding: 0;
-  color: {T.TEXT}; }}
-.rc-hero p {{ color: {T.MUTED}; font-size: 1.02rem; max-width: 640px; margin: 0; line-height: 1.55; }}
+/* Page frame: one centered column, without Streamlit's big gap at the top */
+[data-testid="stMainBlockContainer"] {{ max-width: 1080px; padding-top: 3.5rem; padding-bottom: 4rem; }}
 
 /* Company header */
 .rc-header {{ display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap;
@@ -167,10 +166,8 @@ table.rc-table td {{ padding: 10px 12px; border-bottom: 1px solid {T.TRACK}; col
 
 /* Streamlit widgets, tuned to the theme */
 [data-testid="stButtonGroup"] button {{ border-radius: 4px !important; }}
-[data-testid="stSidebar"] {{ background: {T.SIDEBAR}; border-right: 1px solid {T.BORDER}; }}
 [data-testid="stExpander"] details {{ background: {T.PANEL}; border-radius: 4px; border-color: {T.BORDER}; }}
-[data-testid="stPlotlyChart"] {{ background: {T.PANEL}; border: 1px solid {T.BORDER}; border-radius: 4px;
-  padding: 8px; }}
+[data-testid="stPlotlyChart"] {{ background: {T.PANEL}; border: 1px solid {T.BORDER}; border-radius: 4px; }}
 
 @media (max-width: 900px) {{
   .rc-stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
@@ -180,9 +177,27 @@ table.rc-table td {{ padding: 10px 12px; border-bottom: 1px solid {T.TRACK}; col
 @media (max-width: 640px) {{
   .st-key-topnav [data-testid="stButtonGroup"] button {{ padding: 4px 8px !important; min-width: 0 !important; }}
   .st-key-topnav [data-testid="stButtonGroup"] button p {{ font-size: .85rem; }}
+  /* Quick picks: one row you can swipe, instead of a stack that pushes the grade down */
+  .st-key-picks [data-testid="stButtonGroup"] > div {{ flex-wrap: nowrap !important; overflow-x: auto;
+    scrollbar-width: none; }}
+  .st-key-picks [data-testid="stButtonGroup"] button {{ flex-shrink: 0; }}
   .rc-sheet {{ grid-template-columns: 1fr; }}
-  .rc-overall {{ border-right: 0; border-bottom: 1px solid {T.BORDER}; }}
-  table.rc-subjects th.comment, table.rc-subjects td.comment {{ display: none; }}
+  /* Overall grade: letter on the left, verdict and score next to it */
+  .rc-overall {{ border-right: 0; border-bottom: 1px solid {T.BORDER}; padding: 12px 16px; text-align: left;
+    display: grid; grid-template-columns: auto 1fr; column-gap: 18px; align-items: center; }}
+  .rc-overall .rc-label {{ display: none; }}
+  .rc-overall .big {{ font-size: 3.6rem; margin: 0; grid-row: span 2; }}
+  .rc-overall .verdict {{ align-self: end; }}
+  .rc-overall .score {{ align-self: start; }}
+  /* Each subject: name, grade and score on one line, with the comment under it */
+  table.rc-subjects, table.rc-subjects tbody {{ display: block; }}
+  table.rc-subjects tr {{ display: grid; grid-template-columns: 1fr 40px 116px; column-gap: 10px;
+    align-items: center; padding: 9px 16px; border-bottom: 1px solid {T.TRACK}; }}
+  table.rc-subjects tr:last-child {{ border-bottom: 0; }}
+  table.rc-subjects tr:first-child {{ display: none; }}
+  table.rc-subjects td {{ padding: 0; border: 0; }}
+  table.rc-subjects td.comment {{ grid-column: 1 / -1; padding-top: 3px; font-size: .86rem; }}
+  .rc-score {{ min-width: 0; }}
   .rc-rank .row {{ grid-template-columns: 26px 70px 1fr auto; }}
   .rc-rank .co {{ display: none; }}
   .rc-price, .rc-change {{ text-align: left; }}
@@ -202,11 +217,7 @@ def grade_chip(grade: str) -> str:
 
 
 def hero_html() -> str:
-    return """
-    <div class="rc-hero">
-      <h1>A report card for any stock.</h1>
-      <p>Graded A to F in growth, profitability, valuation and risk.</p>
-    </div>"""
+    return '<p class="rc-hero">Any stock, graded A to F in growth, profitability, valuation and risk.</p>'
 
 
 def format_price(value, currency="USD") -> str:
@@ -293,9 +304,9 @@ def skeleton_html() -> str:
     <div aria-busy="true" aria-label="Loading">
       <div class="rc-header"><div style="flex:1">{block("45%", 30)}{block("30%", 12, "margin-top:10px")}</div>
         {block("120px", 30)}</div>
-      <div class="rc-panel rc-stats">{stats}</div>
       <div class="rc-panel rc-sheet"><div class="rc-overall">{block("60%", 80, "margin:10px auto")}</div>
         <div>{rows}</div></div>
+      <div class="rc-panel rc-stats">{stats}</div>
     </div>"""
 
 
@@ -347,7 +358,7 @@ def format_large_number(value, currency="USD") -> str:
 def _style(fig: go.Figure, height: int = 360) -> go.Figure:
     fig.update_layout(
         height=height,
-        margin={"l": 8, "r": 8, "t": 36, "b": 8},
+        margin={"l": 14, "r": 24, "t": 40, "b": 36},  # the panel has no padding, so leave room here
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
         font={"family": "IBM Plex Sans, sans-serif", "size": 13, "color": T.TEXT},
@@ -369,7 +380,7 @@ def price_chart(prices: pd.Series, ticker: str, currency: str = "USD") -> go.Fig
                     hovertemplate=f"{prefix}%{{y:,.2f}}{suffix}<extra></extra>")
     fig.update_yaxes(tickprefix=prefix, tickformat=",.2f" if prices.max() < 100 else ",.0f")
     fig = _style(fig, height=300)
-    fig.update_layout(showlegend=False, margin={"l": 8, "r": 8, "t": 12, "b": 8})
+    fig.update_layout(showlegend=False, margin={"l": 14, "r": 24, "t": 18, "b": 36})
     return fig
 
 
@@ -403,6 +414,37 @@ def drawdown_chart(drawdown: pd.Series) -> go.Figure:
     return fig
 
 
+def _label_spots(xs, ys, labels):
+    """Pick a side for each dot's label so labels don't sit on top of each other.
+
+    Works on a phone-sized chart (about 200 x 280 pixels between the outermost dots), since
+    that's the tightest fit. Takes the spot that overlaps the least, preferring above the dot,
+    then goes round a few more times so early labels can make room for later ones.
+    """
+    x_span, y_span = (max(xs) - min(xs)) or 1, (max(ys) - min(ys)) or 1
+    dots = [((x - min(xs)) / x_span * 200, (y - min(ys)) / y_span * 280) for x, y in zip(xs, ys, strict=True)]
+    # Labels should also stay clear of the dots and of the numbers along the left edge.
+    taken = [(x - 7, y - 7, x + 7, y + 7) for x, y in dots] + [(-200, -100, -30, 400)]
+
+    def overlap(a, b):
+        return max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+
+    all_options = []
+    for (x, y), label in zip(dots, labels, strict=True):
+        w = len(label) * 8
+        across = {"center": x - w / 2, "right": x + 6, "left": x - 6 - w}  # where the label starts
+        up = {"top": y + 8, "bottom": y - 24, "middle": y - 8}
+        all_options.append({f"{v} {h}": (across[h], up[v], across[h] + w, up[v] + 16)
+                            for v in up for h in across if (v, h) != ("middle", "center")})
+
+    spots = {}
+    for _ in range(4):
+        for i, options in enumerate(all_options):
+            boxes = taken + [all_options[j][spot] for j, spot in spots.items() if j != i]
+            spots[i] = min(options, key=lambda spot: sum(overlap(options[spot], box) for box in boxes))
+    return [spots[i] for i in range(len(all_options))]
+
+
 def risk_return_chart(table: pd.DataFrame) -> go.Figure:
     """Classic finance chart: yearly return (up) vs. volatility (right).
 
@@ -411,25 +453,31 @@ def risk_return_chart(table: pd.DataFrame) -> go.Figure:
     """
     is_market = table["Ticker"] == "SPY"
     stocks, market = table[~is_market], table[is_market]
+    both = pd.concat([stocks, market])
+    # The market's diamond has no label (the caption explains it), but the others should miss it.
+    names = [*stocks["Ticker"], *[""] * len(market)]
+    spots = _label_spots(list(both["Volatility"]), list(both["Yearly return"]), names)
     fig = go.Figure()
     fig.add_scatter(
         x=stocks["Volatility"], y=stocks["Yearly return"], mode="markers+text", cliponaxis=False,
-        text=stocks["Ticker"], textposition="top center", textfont={"family": "IBM Plex Mono", "color": T.TEXT},
+        text=stocks["Ticker"], textposition=spots[:len(stocks)], textfont={"family": "IBM Plex Mono", "color": T.TEXT},
         marker={"size": 13, "color": [grade_color(g) for g in stocks["Overall"]],
                 "line": {"width": 1, "color": T.PANEL}},
         customdata=stocks["Overall"],
         hovertemplate="%{text} · grade %{customdata}<br>Return %{y:.1%}<br>Volatility %{x:.1%}<extra></extra>",
     )
     fig.add_scatter(
-        x=market["Volatility"], y=market["Yearly return"], mode="markers+text", text=["S&P 500"],
-        textposition="bottom center", textfont={"color": T.MUTED},
+        x=market["Volatility"], y=market["Yearly return"], mode="markers",
         marker={"size": 14, "color": T.MARKET_COLOR, "symbol": "diamond"},
         hovertemplate="S&P 500<br>Return %{y:.1%}<br>Volatility %{x:.1%}<extra></extra>",
     )
     if len(market):
         fig.add_vline(x=market["Volatility"].iloc[0], line={"color": T.GRID, "dash": "dot"})
         fig.add_hline(y=market["Yearly return"].iloc[0], line={"color": T.GRID, "dash": "dot"})
-    fig.update_xaxes(title="Volatility (yearly)", tickformat=".0%")
+    # Extra space on both sides so labels near the edge aren't cut off on phones.
+    low, high = both["Volatility"].min(), both["Volatility"].max()
+    pad = max((high - low) * 0.15, 0.02)
+    fig.update_xaxes(title="Volatility (yearly)", tickformat=".0%", range=[low - pad, high + pad])
     fig.update_yaxes(title="Average yearly return", tickformat=".0%")
     fig = _style(fig, height=440)
     fig.update_layout(hovermode="closest", showlegend=False)

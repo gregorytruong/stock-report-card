@@ -3,7 +3,7 @@
 import pandas as pd
 
 from src.grading import build_report_card
-from src.ui import THEMES, _rgba, grade_chip, radar_chart, scorecard_html, top_three_html
+from src.ui import THEMES, _label_spots, _rgba, grade_chip, radar_chart, scorecard_html, top_three_html
 
 
 def test_rgba_converts_hex():
@@ -100,3 +100,10 @@ def test_no_emoji_icon_sets_or_decorative_effects():
         for word in banned:
             assert word not in text, f"{word!r} found in {path}"
         assert not re.search(r"\bInter\b", text), f"the Inter font is used in {path}"
+
+
+def test_chart_labels_pick_different_sides_when_dots_overlap():
+    # VFV.TO and the S&P 500 land on almost the same dot, so their labels can't both go on top.
+    spots = _label_spots([0.17, 0.173, 0.90], [0.10, 0.105, 0.50], ["VFV.TO", "S&P 500", "OKLO"])
+    assert spots[0] != spots[1]
+    assert _label_spots([0.2], [0.1], ["AAPL"]) == ["top center"]

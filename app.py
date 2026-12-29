@@ -105,8 +105,8 @@ for each, and made the app explain every grade in plain English.
 
 The watchlist is the mix of stocks and index funds I actually follow.
 """
-# Zoom buttons above the price chart, in months back from the latest price (None = everything loaded).
-CHART_RANGES = {"1M": 1, "6M": 6, "1Y": 12, "All": None}
+# Zoom buttons above the price chart, in months back from the latest price (None = the whole time period).
+CHART_RANGES = {"1M": 1, "6M": 6, "1Y": 12, "Full period": None}
 PERIODS = {"1Y": "1y", "3Y": "3y", "5Y": "5y", "10Y": "10y"}
 PAGES = ["Report card", "Compare", "Methodology", "Terms & privacy"]
 
@@ -124,7 +124,7 @@ if "period_label" not in st.session_state:
 # that's already on. Each one remembers its last choice and puts it back instead. The chart
 # range also has to be put back by hand after visiting another page, because Streamlit
 # forgets a widget's value while it isn't on screen.
-DEFAULTS = {"page": "Report card", "period_label": "5Y", "chart_range": "1Y"}
+DEFAULTS = {"page": "Report card", "period_label": "5Y", "chart_range": "Full period"}
 for key, default in DEFAULTS.items():
     st.session_state.setdefault(f"last_{key}", st.session_state.get(key) or default)
 
@@ -205,30 +205,26 @@ def use_preset_group():
 
 
 # --------------------------------------------------------- Top navigation
-brand, nav = st.container(key="topnav").columns([1, 2], vertical_alignment="center")
-with brand:
-    st.html('<div class="rc-brand">Stock Report Card</div>')
-with nav:
+with st.container(key="topbar", horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+    st.html('<h1 class="rc-brand">Stock Report Card</h1>', width="content")
+    dark_mode = st.toggle("Dark mode", value=THEME == "dark", width="content")
+with st.container(key="topnav"):
     st.segmented_control("Page", PAGES, key="page", on_change=keep_choice, args=("page",),
                          format_func=lambda p: "Terms" if p == "Terms & privacy" else p,  # fits on phones
                          label_visibility="collapsed", width="stretch")
 page = st.session_state.page or st.session_state.last_page
+period_label = st.session_state.last_period_label
+period = PERIODS[period_label]
 
-# ------------------------------------------------------------------ Sidebar
-with st.sidebar:
-    st.markdown("### Settings")
-    period_label = st.segmented_control("Time period", list(PERIODS), key="period_label",
-                                        on_change=keep_choice, args=("period_label",),
-                                        help="Used for the risk metrics and the charts.")
-    period_label = period_label or st.session_state.last_period_label
-    period = PERIODS[period_label]
-    st.divider()
-    dark_mode = st.toggle("Dark mode", value=THEME == "dark")
-    if dark_mode != (THEME == "dark"):
-        switch_theme("dark" if dark_mode else "light")
-    elif st.query_params.get("theme") in ("dark", "light"):
-        switch_theme(THEME)  # a shared link with ?theme= : bring Streamlit's own theme in line
-    st.caption("For learning purposes only. Not financial advice.")
+
+def period_picker():
+    """The one time period setting, used for returns, risk and the charts."""
+    st.session_state.period_label = st.session_state.last_period_label  # restore after visiting another page
+    st.segmented_control("Returns and risk over the last", list(PERIODS), key="period_label",
+                         on_change=keep_choice, args=("period_label",),
+                         help="Changes the returns, the worst drop, beta and the Risk grade. "
+                              "Growth, profitability and valuation always use the latest numbers.")
+
 
 st.query_params.update(page=page, period=period_label, q=st.session_state.query)
 
@@ -236,15 +232,19 @@ st.query_params.update(page=page, period=period_label, q=st.session_state.query)
 # -------------------------------------------------------------- Report card
 def report_card_page():
     st.html(ui.hero_html())
-    search, picks = st.columns([1, 2], vertical_alignment="bottom")
-    with search:
-        st.text_input("Search a company or ticker", key="query",
-                      placeholder="e.g. Aritzia or AAPL")
-    with picks:
-        group = st.selectbox("Browse", list(PRESETS), label_visibility="collapsed")
-    st.pills("Quick picks", PRESETS[group], key="quick_pick", on_change=use_preset_ticker,
-             label_visibility="collapsed")
+    with st.container(key="searchrow", horizontal=True, vertical_alignment="bottom"):
+        st.text_input("Search a company or ticker", key="query", placeholder="e.g. Aritzia or AAPL")
+        group = st.selectbox("Browse", list(PRESETS), width=160)
+    with st.container(key="picks"):
+        st.pills("Quick picks", PRESETS[group], key="quick_pick", on_change=use_preset_ticker,
+                 label_visibility="collapsed")
 
+    report, other_matches = st.container(), st.container()  # other_matches sits under the report
+    with report:
+        show_report(other_matches)
+
+
+def show_report(other_matches):
     query = st.session_state.query.strip()
     if not query:
         return
@@ -252,14 +252,18 @@ def report_card_page():
     if not matches:
         st.warning(f'No stocks found for "{plain(query)}". Try the full company name or a ticker.')
         return
+    pick = 0
     if len(matches) > 1:
-        pick = st.selectbox(
-            "Matches", range(len(matches)),
-            format_func=lambda i: " · ".join(
-                x for x in (matches[i]["symbol"], matches[i]["name"], matches[i]["exchange"]) if x),
-        )
-    else:
-        pick = 0
+        # An exact ticker is almost always the right one, so the other matches move to the bottom
+        # of the page. A name can mean several stocks, so then the choice stays up here.
+        exact = matches[0]["symbol"].upper() == query.upper()
+        with other_matches if exact else st.container():
+            pick = st.selectbox(
+                "Not the one you meant? Other matches" if exact else "Matches", range(len(matches)),
+                key=f"match_{query}",
+                format_func=lambda i: " · ".join(
+                    x for x in (matches[i]["symbol"], matches[i]["name"], matches[i]["exchange"]) if x),
+            )
     ticker = matches[pick]["symbol"]
 
     placeholder = st.empty()
@@ -278,20 +282,25 @@ def report_card_page():
     st.html(ui.header_html(info.get("longName") or ticker, ticker, subtitle,
                            prices.iloc[-1], day_change, currency))
 
+    st.html(ui.scorecard_html(card))
+
+    with st.expander("See every metric behind the grades"):
+        rows = [
+            {"Category": name, **detail}
+            for name, category in card["categories"].items()
+            for detail in category["details"]
+        ]
+        st.dataframe(
+            pd.DataFrame(rows), hide_index=True, width="stretch",
+            column_config={"Score": st.column_config.ProgressColumn(
+                min_value=0, max_value=100, format="%.0f")},
+        )
+
     if ticker in WATCHLIST:
         st.caption(f"On my watchlist: {WATCHLIST[ticker]}")
 
-    st.session_state.chart_range = st.session_state.last_chart_range  # restore after visiting another page
-    window = st.segmented_control("Price chart range", list(CHART_RANGES), key="chart_range",
-                                  on_change=keep_choice, args=("chart_range",),
-                                  label_visibility="collapsed") or st.session_state.last_chart_range
-    months = CHART_RANGES[window]
-    shown = prices if months is None else prices[prices.index >= prices.index[-1] - pd.DateOffset(months=months)]
-    if len(shown) < 2:
-        st.caption(f"Not enough trading days for {window}, so this shows everything loaded.")
-        shown = prices
-    st.plotly_chart(ui.price_chart(shown, ticker, currency), width="stretch")
-
+    st.subheader("Performance and risk")
+    period_picker()
     excess = round(metrics["annual_return"] - metrics["market_annual_return"], 3) + 0.0  # + 0.0 turns -0.0 into 0.0
     cap_currency = main_currency(currency)  # London prices are in pence, but market caps are in pounds
     foreign = cap_currency != "USD"
@@ -310,22 +319,18 @@ def report_card_page():
          "calmer than market" if metrics["beta"] < 1 else "swings more than market", metrics["beta"] < 1),
     ]))
 
-    st.html(ui.scorecard_html(card))
-
-    with st.expander("See every metric behind the grades"):
-        rows = [
-            {"Category": name, **detail}
-            for name, category in card["categories"].items()
-            for detail in category["details"]
-        ]
-        st.dataframe(
-            pd.DataFrame(rows), hide_index=True, width="stretch",
-            column_config={"Score": st.column_config.ProgressColumn(
-                min_value=0, max_value=100, format="%.0f")},
-        )
-
-    st.subheader("Performance")
-    growth_tab, drawdown_tab = st.tabs(["Growth of $10,000", "Drops from peak"])
+    price_tab, growth_tab, drawdown_tab = st.tabs(["Price", "Growth of $10,000", "Drops from peak"])
+    with price_tab:
+        st.session_state.chart_range = st.session_state.last_chart_range  # restore after visiting another page
+        window = st.segmented_control("Price chart range", list(CHART_RANGES), key="chart_range",
+                                      on_change=keep_choice, args=("chart_range",),
+                                      label_visibility="collapsed") or st.session_state.last_chart_range
+        months = CHART_RANGES[window]
+        shown = prices if months is None else prices[prices.index >= prices.index[-1] - pd.DateOffset(months=months)]
+        if len(shown) < 2:
+            st.caption(f"Not enough trading days for {window}, so this shows the full period.")
+            shown = prices
+        st.plotly_chart(ui.price_chart(shown, ticker, currency), width="stretch")
     with growth_tab:
         if foreign:
             st.caption(f"Both lines are in {cap_currency}, so changes in the exchange rate don't "
@@ -350,6 +355,7 @@ def compare_page():
                   help="Non-US stocks need their exchange suffix, like ATZ.TO for Aritzia. "
                        "Search by name on the Report card page to find it.")
     st.pills("Load a group", list(PRESETS), key="compare_group", on_change=use_preset_group)
+    period_picker()
 
     tickers = [t.strip().upper() for t in st.session_state.compare_input.split(",") if t.strip()]
     rows = []
@@ -360,9 +366,11 @@ def compare_page():
             except Exception as error:
                 st.warning(f"Skipped {plain(t)}: {plain(error)}")
                 continue
-            row = {"Ticker": t, "Company": info.get("shortName") or t,
-                   "Overall": card["overall_grade"], "Score": card["overall_score"]}
+            # Grades come first so they fit on a phone without scrolling sideways.
+            row = {"Ticker": t, "Overall": card["overall_grade"]}
             row.update({name: c["grade"] for name, c in card["categories"].items()})
+            row["Score"] = card["overall_score"]
+            row["Company"] = info.get("shortName") or t
             row.update({f"{name} score": c["score"] for name, c in card["categories"].items()})
             row["Yearly return"] = metrics["annual_return_usd"]
             row["Volatility"] = metrics["volatility_usd"]
@@ -382,7 +390,14 @@ def compare_page():
         ranked.drop(columns=score_columns).style.map(ui.grade_cell_style, subset=grade_columns),
         hide_index=True, width="stretch",
         column_config={
-            "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%.0f"),
+            "Ticker": st.column_config.TextColumn(width=72, pinned=True),
+            "Overall": st.column_config.TextColumn("All", width=48, help="Overall grade"),
+            "Growth": st.column_config.TextColumn(width=58),
+            "Profitability": st.column_config.TextColumn("Profit", width=54, help="Profitability"),
+            "Valuation": st.column_config.TextColumn("Value", width=54, help="Valuation"),
+            "Risk": st.column_config.TextColumn(width=48),
+            "Score": st.column_config.ProgressColumn(width=120, min_value=0, max_value=100, format="%.0f"),
+            "Company": st.column_config.TextColumn(width=190),
             "Yearly return": st.column_config.NumberColumn("Yearly return (USD)", format="percent"),
             "Volatility": st.column_config.NumberColumn("Volatility (USD)", format="percent"),
         },
@@ -390,7 +405,7 @@ def compare_page():
 
     st.subheader("Risk vs. return")
     st.caption("Each dot is a stock. Higher is better return, further right is a bumpier ride. "
-               "The gray dot is the S&P 500, so anything above and left of it beat the "
+               "The gray diamond is the S&P 500, so anything above and left of it beat the "
                "market with less risk. Everything here is converted to US dollars, so stocks from "
                "different countries can be compared.")
     st.plotly_chart(ui.risk_return_chart(table), width="stretch")
@@ -501,3 +516,10 @@ part is covered by Streamlit's privacy policy, not this page.
 
 {"Report card": report_card_page, "Compare": compare_page, "Methodology": methodology_page,
  "Terms & privacy": terms_page}[page]()
+
+# ------------------------------------------------------------------- Footer
+st.caption("For learning purposes only. Not financial advice.")
+if dark_mode != (THEME == "dark"):
+    switch_theme("dark" if dark_mode else "light")
+elif st.query_params.get("theme") in ("dark", "light"):
+    switch_theme(THEME)  # a shared link with ?theme= : bring Streamlit's own theme in line
