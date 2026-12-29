@@ -429,6 +429,8 @@ the overall grade is the average of the four categories.
 """
     )
     st.html(ui.grade_table_html())
+    st.caption("If a stock gets an A or B overall but a D or F in one subject, the verdict says so, "
+               'like "Strong, but risky".')
     rows = [
         {"Category": name, "Metric": label,
          "Worst (score 0)": worst, "Best (score 100)": best,

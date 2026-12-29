@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.grading import build_report_card, format_value, summary_for
+from src.grading import CATEGORIES, build_report_card, format_value, summary_for
 from src.metrics import (
     annualized_return,
     annualized_volatility,
@@ -64,11 +64,22 @@ def test_format_value():
     assert format_value(math.inf, "ratio") == "N/A (losing money)"
 
 
-def test_summary_for_uses_score_bands():
-    assert summary_for("Risk", 90) == "The price has been relatively steady."
-    assert summary_for("Risk", 50) == "A normal amount of ups and downs."
-    assert summary_for("Risk", 10).startswith("Big price swings")
+def test_every_grade_has_its_own_comment():
+    for category in CATEGORIES:
+        comments = [summary_for(category, score) for score in (90, 70, 55, 40, 10)]  # A, B, C, D, F
+        assert len(set(comments)) == 5
     assert "doesn't have this data" in summary_for("Risk", None)
+
+
+def test_comment_changes_exactly_where_the_grade_does():
+    # A 47 is a D, but used to say the price "looks fair".
+    assert "expensive" in summary_for("Valuation", 47) and "expensive" not in summary_for("Valuation", 50)
+
+
+@pytest.mark.parametrize(("forward", "losing"), [(math.inf, True), (None, True), (20.0, False)])
+def test_valuation_comment_for_a_company_losing_money(forward, losing):
+    card = build_report_card({"trailing_pe": math.inf, "forward_pe": forward, "price_to_sales": 3.0})
+    assert ("losing money" in card["categories"]["Valuation"]["summary"]) == losing
 
 
 @pytest.mark.parametrize(
