@@ -2,10 +2,23 @@
 
 import json
 import re
+import sys
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
+
+import src
+
+# When an update is deployed, Streamlit runs the new app.py but can keep the old src files in
+# memory, which took the site down once (the new app.py asked for a function the old data.py
+# didn't have). So if a src file is newer than the loaded copy, forget the old copies here and
+# the imports below load the new ones. Saved results go too, since old code made them.
+if max(f.stat().st_mtime for f in Path(src.__file__).parent.glob("*.py")) > getattr(src, "LOADED_AT", 0):
+    for name in [m for m in sys.modules if m == "src" or m.startswith("src.")]:
+        sys.modules.pop(name, None)
+    st.cache_data.clear()
 
 from src import ui
 from src.data import (
