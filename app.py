@@ -8,9 +8,24 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from src import ui
-from src.data import MARKET_TICKER, get_company_info, get_price_history, rank_matches, search_tickers
+from src.data import (
+    MARKET_TICKER,
+    get_company_info,
+    get_price_history,
+    get_usd_rates,
+    main_currency,
+    rank_matches,
+    search_tickers,
+)
 from src.grading import CATEGORIES, build_report_card
-from src.metrics import collect_metrics, drawdown_series, growth_of_10k
+from src.metrics import (
+    annualized_return,
+    annualized_volatility,
+    collect_metrics,
+    convert_prices,
+    drawdown_series,
+    growth_of_10k,
+)
 
 st.set_page_config(page_title="Stock Report Card", page_icon="assets/favicon.png", layout="wide")
 
@@ -124,11 +139,39 @@ def keep_choice(key: str):
 # st.cache_data saves results for an hour so we don't re-download
 # the same data every time the page refreshes.
 @st.cache_data(ttl=3600, show_spinner=False)
+def load_market(period: str):
+    return get_price_history(MARKET_TICKER, period)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_usd_rates(currency: str, period: str):
+    """Units of a currency per US dollar over time, or None for US dollars (nothing to convert)."""
+    return None if currency == "USD" else get_usd_rates(currency, period)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
 def load_stock(ticker: str, period: str):
     prices = get_price_history(ticker, period)
-    market_prices = get_price_history(MARKET_TICKER, period)
     info = get_company_info(ticker)
-    metrics = collect_metrics(info, prices, market_prices)
+
+    # Compare with the S&P 500 in the stock's own currency, over the same dates. Otherwise a
+    # Canadian S&P 500 fund looks like it beats the S&P 500 just because the dollar moved.
+    currency = main_currency(info.get("currency"))
+    rates = load_usd_rates(currency, period)
+    market_prices = load_market(period)
+    market_prices = convert_prices(market_prices[market_prices.index >= prices.index[0]], to_rates=rates)
+
+    sales_currency = main_currency(info.get("financialCurrency") or currency)
+    sales_rate = 1.0
+    if sales_currency != currency:
+        per_usd = [1.0 if r is None else r.iloc[-1] for r in (rates, load_usd_rates(sales_currency, period))]
+        sales_rate = per_usd[0] / per_usd[1]
+
+    metrics = collect_metrics(info, prices, market_prices, sales_rate)
+    # The Compare page puts stocks from different countries side by side, so it needs one currency.
+    usd_prices = convert_prices(prices, from_rates=rates)
+    metrics["annual_return_usd"] = annualized_return(usd_prices)
+    metrics["volatility_usd"] = annualized_volatility(usd_prices)
     return info, prices, market_prices, metrics, build_report_card(metrics)
 
 
@@ -249,12 +292,19 @@ def report_card_page():
         shown = prices
     st.plotly_chart(ui.price_chart(shown, ticker, currency), width="stretch")
 
-    excess = metrics["annual_return"] - metrics["market_annual_return"]
-    cap_label = "Market cap" if currency == "USD" else f"Market cap ({currency})"
+    excess = round(metrics["annual_return"] - metrics["market_annual_return"], 3) + 0.0  # + 0.0 turns -0.0 into 0.0
+    cap_currency = main_currency(currency)  # London prices are in pence, but market caps are in pounds
+    foreign = cap_currency != "USD"
+    cap_label = f"Market cap ({cap_currency})" if foreign else "Market cap"
+    # A stock listed partway through the period only has prices since then, so say so.
+    period_start = prices.index[-1] - pd.DateOffset(years=int(period[:-1]))
+    is_partial = prices.index[0] > period_start + pd.Timedelta(days=30)
+    span = f"since {prices.index[0]:%b %Y}" if is_partial else period_label
+    under_a_year = (prices.index[-1] - prices.index[0]).days < 350
     st.html(ui.stats_html([
-        (cap_label, ui.format_large_number(info.get("marketCap"), currency), None, True),
-        (f"Yearly return · {period_label}", f"{metrics['annual_return']:.1%}",
-         f"{excess:+.1%} vs S&P 500", excess >= 0),
+        (cap_label, ui.format_large_number(info.get("marketCap"), cap_currency), None, True),
+        (f"{'Total' if under_a_year else 'Yearly'} return · {span}", f"{metrics['annual_return']:.1%}",
+         f"{excess:+.1%} vs S&P 500" + (f" in {cap_currency}" if foreign else ""), excess >= 0),
         ("Worst drop", f"{metrics['max_drawdown']:.0%}", None, True),
         ("Beta", f"{metrics['beta']:.2f}",
          "calmer than market" if metrics["beta"] < 1 else "swings more than market", metrics["beta"] < 1),
@@ -277,6 +327,9 @@ def report_card_page():
     st.subheader("Performance")
     growth_tab, drawdown_tab = st.tabs(["Growth of $10,000", "Drops from peak"])
     with growth_tab:
+        if foreign:
+            st.caption(f"Both lines are in {cap_currency}, so changes in the exchange rate don't "
+                       "favor either one.")
         st.plotly_chart(
             ui.growth_chart(growth_of_10k(prices), growth_of_10k(market_prices), ticker),
             width="stretch",
@@ -311,8 +364,8 @@ def compare_page():
                    "Overall": card["overall_grade"], "Score": card["overall_score"]}
             row.update({name: c["grade"] for name, c in card["categories"].items()})
             row.update({f"{name} score": c["score"] for name, c in card["categories"].items()})
-            row["Yearly return"] = metrics["annual_return"]
-            row["Volatility"] = metrics["volatility"]
+            row["Yearly return"] = metrics["annual_return_usd"]
+            row["Volatility"] = metrics["volatility_usd"]
             rows.append(row)
 
     if not rows:
@@ -321,22 +374,25 @@ def compare_page():
     ranked = table[table["Ticker"] != MARKET_TICKER].sort_values("Score", ascending=False, na_position="last")
 
     grade_columns = ["Overall", *CATEGORIES]
-    st.html(ui.top_three_html(ranked))
+    top_three = ui.top_three_html(ranked)
+    if top_three:  # empty when nothing has an overall grade, e.g. comparing only funds
+        st.html(top_three)
     score_columns = [f"{name} score" for name in CATEGORIES]
     st.dataframe(
         ranked.drop(columns=score_columns).style.map(ui.grade_cell_style, subset=grade_columns),
         hide_index=True, width="stretch",
         column_config={
             "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%.0f"),
-            "Yearly return": st.column_config.NumberColumn(format="percent"),
-            "Volatility": st.column_config.NumberColumn(format="percent"),
+            "Yearly return": st.column_config.NumberColumn("Yearly return (USD)", format="percent"),
+            "Volatility": st.column_config.NumberColumn("Volatility (USD)", format="percent"),
         },
     )
 
     st.subheader("Risk vs. return")
     st.caption("Each dot is a stock. Higher is better return, further right is a bumpier ride. "
                "The gray dot is the S&P 500, so anything above and left of it beat the "
-               "market with less risk.")
+               "market with less risk. Everything here is converted to US dollars, so stocks from "
+               "different countries can be compared.")
     st.plotly_chart(ui.risk_return_chart(table), width="stretch")
 
     st.subheader("Strengths at a glance")
@@ -369,7 +425,8 @@ the overall grade is the average of the four categories.
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
     st.markdown(
         """
-**Growth:** is the company selling more and earning more than last year?
+**Growth:** did the company sell more and earn more in its latest quarter than in the same
+quarter a year earlier?
 
 **Profitability:** how much of each sales dollar becomes profit (margin), and how
 well it uses shareholders' money (return on equity).
@@ -395,6 +452,14 @@ US company:
   so it would be graded on risk alone and beat every real company. I found that bug while
   testing the Compare page, so now a stock needs Growth or Profitability data to get an
   overall grade.
+
+**Currencies.** Non-US stocks are compared with the S&P 500 in the stock's own currency, so a
+change in the exchange rate doesn't look like the stock beating or losing to the market. The
+Compare page converts everything to US dollars instead, so its returns can differ a little
+from the report card. Grades are the same on both.
+
+**When Yahoo's numbers disagree.** If a company's profit margin doesn't match its own profit
+and sales figures, it shows "Conflicting data" and isn't graded.
 
 **Limitations:** the cutoffs are general rules of thumb. Different industries have
 different "normal" numbers (software has higher margins than grocery stores),

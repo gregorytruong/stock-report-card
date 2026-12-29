@@ -38,6 +38,15 @@ COMPANIES = {
                "trailingPE": 45.0},
     "NVDA": {"longName": "NVIDIA Corporation", "sector": "Technology", "industry": "Semiconductors",
              "currency": "USD", "marketCap": 4e12, "revenueGrowth": 0.6, "profitMargins": 0.5, "trailingPE": 50.0},
+    # Trades in US dollars but reports sales in Taiwan dollars.
+    "TSM": {"longName": "TSMC", "currency": "USD", "financialCurrency": "TWD", "marketCap": 1.8e12,
+            "totalRevenue": 4.8e12, "priceToSalesTrailing12Months": 0.375, "profitMargins": 0.4},
+    # Priced in pence, with the market cap in pounds.
+    "SHEL.L": {"longName": "Shell plc", "currency": "GBp", "marketCap": 2.1e11, "profitMargins": 0.1},
+    # A Canadian S&P 500 fund: SPY's price converted to Canadian dollars.
+    "VFV.TO": {"longName": "S&P 500 Fund", "currency": "CAD"},
+    # Listed only a year ago.
+    "NEWCO": {"longName": "New Company", "currency": "USD", "profitMargins": 0.1},
     # Yahoo sometimes returns keys with empty values.
     "BLANK": {"longName": None, "shortName": None, "currency": None, "sector": None},
 }
@@ -47,6 +56,11 @@ def fake_history(ticker, period="5y"):
     days = {"1y": 252, "3y": 756, "5y": 1260, "10y": 2520}[period]
     if ticker == "NOPE":
         raise ValueError(f"No price data found for '{ticker}'. Try searching by company name.")
+    if ticker == "VFV.TO":
+        spy = fake_history("SPY", period)
+        return (spy * fake_usd_rates("CAD").reindex(spy.index)).rename(ticker)
+    if ticker == "NEWCO":
+        days = min(days, 300)
     end = TODAY - pd.Timedelta(days=200) if ticker == "GONE" else TODAY  # GONE stopped trading
     rng = np.random.default_rng(sum(map(ord, ticker)))
     prices = pd.Series(100 * np.cumprod(1 + rng.normal(0.0004, 0.015, days)),
@@ -55,9 +69,17 @@ def fake_history(ticker, period="5y"):
     return prices
 
 
+def fake_usd_rates(currency, period="5y"):
+    """The Canadian dollar slowly loses value; pounds and Taiwan dollars don't move."""
+    days = pd.bdate_range(end=TODAY, periods=2600)
+    start, end = {"CAD": (1.2, 1.5), "GBP": (0.8, 0.8), "TWD": (32.0, 32.0)}[currency]
+    return pd.Series(np.linspace(start, end, len(days)), index=days)
+
+
 @pytest.fixture(autouse=True)
 def fake_yahoo(monkeypatch):
     monkeypatch.setattr(data, "get_price_history", fake_history)
+    monkeypatch.setattr(data, "get_usd_rates", fake_usd_rates)
     monkeypatch.setattr(data, "get_company_info", lambda t: dict(COMPANIES.get(t, {})))
     monkeypatch.setattr(data, "search_tickers", lambda q, limit=8: [])
     st.cache_data.clear()
@@ -222,3 +244,37 @@ def test_clicking_the_open_tab_or_period_again_keeps_it():
     assert not at.exception
     assert any("Compare stocks" in h.value for h in at.header)
     assert at.query_params["period"] in ("5Y", ["5Y"])
+
+
+def page_html(at):
+    return " ".join(h.proto.body for h in at.get("html"))
+
+
+def test_canadian_sp500_fund_matches_the_sp500():
+    # It used to "beat" the index it tracks, because CAD returns were compared with USD ones.
+    at = run_app(q="VFV.TO")
+    assert not at.exception
+    assert "+0.0% vs S&amp;P 500 in CAD" in page_html(at)
+
+
+def test_compare_page_puts_every_stock_in_us_dollars():
+    at = run_app(page="Compare")
+    at.text_input(key="compare_input").set_value("VFV.TO").run()
+    spy = fake_history("SPY")
+    expected = (spy.iloc[-1] / spy.iloc[0]) ** (365.25 / (spy.index[-1] - spy.index[0]).days) - 1
+    assert at.dataframe[0].value["Yearly return"].iloc[0] == pytest.approx(expected)
+
+
+def test_price_to_sales_converts_the_sales_currency():
+    table = run_app(q="TSM").dataframe[0].value.set_index("Metric")
+    assert table.loc["Price-to-sales", "Value"] == "12.00"  # 1.8T / (4.8T / 32), not Yahoo's 0.375
+
+
+def test_london_stock_shows_its_market_cap_in_pounds():
+    html = page_html(run_app(q="SHEL.L"))
+    assert "Market cap (GBP)" in html and "Market cap (GBp)" not in html
+
+
+def test_new_listing_says_how_far_back_its_return_goes():
+    html = page_html(run_app(q="NEWCO"))
+    assert "Yearly return · since" in html and "Yearly return · 5Y" not in html

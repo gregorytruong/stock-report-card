@@ -96,6 +96,8 @@ clear error if a download fails.
 
 - The cutoffs are general rules of thumb. A software company and a grocery chain have
   very different "normal" margins, so a next step is grading against **industry peers**.
+- Non-US stocks are compared with the S&P 500 in their own currency, using Yahoo's daily
+  exchange rates. The Compare page converts everything to US dollars.
 - Yahoo Finance data can be missing for some tickers (ETFs have no profit margin, for example).
 - Good grades don't mean the price will go up. Nothing here is financial advice; see the
   Terms & privacy page in the app.

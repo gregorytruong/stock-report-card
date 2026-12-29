@@ -9,8 +9,8 @@ import math
 # analyst benchmarks, not official standards.
 CATEGORIES = {
     "Growth": [
-        ("Revenue growth (yearly)", "revenue_growth", 0.00, 0.25, "pct"),
-        ("Earnings growth (yearly)", "earnings_growth", -0.10, 0.30, "pct"),
+        ("Revenue growth (quarter vs. a year ago)", "revenue_growth", 0.00, 0.25, "pct"),
+        ("Earnings growth (quarter vs. a year ago)", "earnings_growth", -0.10, 0.30, "pct"),
     ],
     "Profitability": [
         ("Profit margin", "profit_margin", 0.00, 0.25, "pct"),
@@ -119,7 +119,8 @@ def build_report_card(metrics: dict) -> dict:
             details.append(
                 {
                     "Metric": label,
-                    "Value": format_value(value, kind),
+                    "Value": "Conflicting data" if key in metrics.get("conflicts", ())
+                    else format_value(value, kind),
                     "Score": score_metric(value, worst, best),
                 }
             )
