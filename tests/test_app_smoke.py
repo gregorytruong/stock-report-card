@@ -204,13 +204,14 @@ def test_methodology_explains_why_i_built_it():
     assert "TFSA" in text and "Why these cutoffs" in text
 
 
-@pytest.mark.parametrize("window", ["1M", "6M", "1Y", "All"])
+@pytest.mark.parametrize("window", ["1M", "6M", "1Y", "Full period"])
 def test_price_chart_range_buttons(window):
     at = run_app(q="AAPL")
     at.session_state["chart_range"] = window
     at.session_state["last_chart_range"] = window  # what clicking the button records
     at.run()
     assert not at.exception
+    assert at.session_state["chart_range"] == window
     assert len(at.get("plotly_chart")) >= 2  # the price chart plus the performance charts
 
 
@@ -278,3 +279,29 @@ def test_london_stock_shows_its_market_cap_in_pounds():
 def test_new_listing_says_how_far_back_its_return_goes():
     html = page_html(run_app(q="NEWCO"))
     assert "Yearly return · since" in html and "Yearly return · 5Y" not in html
+
+
+def test_grade_comes_before_the_numbers_and_charts():
+    html = page_html(run_app(q="AAPL"))
+    assert html.index("rc-overall") < html.index("rc-stats")
+
+
+def test_time_period_survives_visiting_a_page_without_it():
+    at = run_app(q="AAPL", period="10Y")
+    for page in ("Methodology", "Compare", "Report card"):
+        at.session_state["page"] = page
+        at.run()
+    assert not at.exception
+    assert at.session_state["period_label"] == "10Y"
+
+
+@pytest.mark.parametrize(("query", "label"), [("NVDA", "Not the one you meant? Other matches"), ("nvidia", "Matches")])
+def test_other_matches_can_be_picked(monkeypatch, query, label):
+    found = [{"symbol": s, "name": "NVIDIA", "exchange": ""} for s in ("NVDA", "AAPL")]
+    monkeypatch.setattr(data, "search_tickers", lambda q, limit=8: found)
+    at = run_app(q=query)
+    box = next(b for b in at.selectbox if b.label == label)
+    assert "NVIDIA Corporation" in page_html(at)
+    box.set_value(1).run()
+    assert not at.exception
+    assert "Apple Inc." in page_html(at)
