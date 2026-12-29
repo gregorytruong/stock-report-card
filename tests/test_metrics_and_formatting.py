@@ -6,8 +6,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.grading import format_value, summary_for
-from src.metrics import annualized_volatility, collect_metrics, growth_of_10k
+from src.grading import build_report_card, format_value, summary_for
+from src.metrics import (
+    annualized_return,
+    annualized_volatility,
+    beta,
+    collect_metrics,
+    convert_prices,
+    growth_of_10k,
+)
 from src.ui import format_large_number, format_price
 
 
@@ -97,3 +104,37 @@ def test_numbers_sent_as_text_do_not_crash():
     assert metrics["revenue_growth"] is None
     assert metrics["profit_margin"] == 0.2
     assert metrics["price_to_sales"] is None
+
+
+def test_profit_margin_that_contradicts_net_income_is_not_graded():
+    # Sony on Yahoo: a -1.0% margin next to net income and sales that work out to +9.6%.
+    info = {"profitMargins": -0.01, "netIncomeToCommon": 1252, "totalRevenue": 13017, "returnOnEquity": 0.15}
+    metrics = collect_metrics(info, wobbly_prices(1), wobbly_prices(2))
+    details = build_report_card(metrics)["categories"]["Profitability"]["details"]
+    assert metrics["profit_margin"] is None
+    assert details[0]["Value"] == "Conflicting data" and details[0]["Score"] is None
+
+
+def test_profit_margin_that_matches_net_income_is_kept():
+    info = {"profitMargins": 0.0813, "netIncomeToCommon": 4311, "totalRevenue": 53016}
+    assert collect_metrics(info, wobbly_prices(1), wobbly_prices(2))["profit_margin"] == 0.0813
+
+
+def test_price_to_sales_in_two_currencies_needs_market_cap_and_sales():
+    info = {"priceToSalesTrailing12Months": 0.37}
+    assert collect_metrics(info, wobbly_prices(1), wobbly_prices(2), sales_rate=0.03)["price_to_sales"] is None
+
+
+def test_convert_prices_there_and_back():
+    prices, rates = make_prices([10.0, 20.0, 30.0]), make_prices([1.0, 2.0], start="2020-01-02")
+    assert list(convert_prices(prices, to_rates=rates)) == [10, 20, 60]  # the first day uses the first rate
+    assert list(convert_prices(prices, from_rates=rates, to_rates=rates)) == list(prices)
+
+
+def test_beta_ignores_days_when_only_one_market_was_open():
+    market = wobbly_prices(4)
+    assert beta(market.drop(market.index[50:200:10]), market) == pytest.approx(1.0)
+
+
+def test_under_a_year_of_prices_is_not_stretched_to_a_year():
+    assert annualized_return(make_prices(np.linspace(100, 130, 90))) == pytest.approx(0.30)

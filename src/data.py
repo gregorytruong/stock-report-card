@@ -8,6 +8,13 @@ import yfinance as yf
 # SPY is a fund that tracks the S&P 500, so we use it to represent "the market".
 MARKET_TICKER = "SPY"
 
+# Some exchanges quote prices in a hundredth of the currency: London uses pence (GBp),
+# so 3,836 GBp is 38.36 GBP. Yahoo gives market caps in the full currency.
+MINOR_CURRENCIES = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
+
+# At least one of these is always there when Yahoo sends a company's full data.
+COMPANY_FIELDS = ("sector", "totalRevenue", "profitMargins", "returnOnEquity", "revenueGrowth")
+
 # Need at least ~3 months of trading days for the risk math to mean anything.
 MIN_TRADING_DAYS = 60
 # If the last trade is older than this, the stock has probably stopped trading.
@@ -56,9 +63,40 @@ def get_price_history(ticker: str, period: str = "5y") -> pd.Series:
     return prices
 
 
+def main_currency(currency: str | None) -> str:
+    """The full currency behind a price quote: "GBp" (pence) -> "GBP". Defaults to USD."""
+    return MINOR_CURRENCIES.get(currency, currency) or "USD"
+
+
+def get_usd_rates(currency: str, period: str = "5y") -> pd.Series:
+    """How many units of a currency one US dollar buys, at the end of each day."""
+    history = yf.Ticker(f"USD{currency}=X").history(period=period)
+    rates = history["Close"].dropna() if not history.empty else pd.Series(dtype=float)
+    rates = rates[rates > 0]
+    if rates.empty:
+        raise ValueError(f"No exchange rate found for {currency}. Try again in a minute.")
+    rates.index = rates.index.tz_localize(None)
+    # Yahoo has the odd one-day typo (the rand "moved" 22% once). Swap those for the typical rate that week.
+    typical = rates.rolling(5, center=True, min_periods=1).median()
+    rates = rates.where((rates / typical - 1).abs() < 0.05, typical)
+    # Yahoo's rate for a date is from the start of that day (London time), so the rate when
+    # the stock market closed is the next row. Checked with VFV.TO, a Canadian S&P 500 fund:
+    # without this its beta comes out near 0.75, with it 0.96.
+    return rates.shift(-1).fillna(rates.iloc[-1])
+
+
 def get_company_info(ticker: str) -> dict:
-    """Return Yahoo Finance's company summary (name, sector, P/E, margins, etc.)."""
-    return yf.Ticker(ticker).info or {}
+    """Return Yahoo Finance's company summary (name, sector, P/E, margins, etc.).
+
+    When Yahoo is busy it can leave out most of the data without saying so. That has to
+    be an error, or a real company would be shown (and cached) as having no data.
+    """
+    info = yf.Ticker(ticker).info or {}
+    is_company = info.get("quoteType") == "EQUITY"
+    if not info.get("quoteType") or (is_company and all(info.get(f) is None for f in COMPANY_FIELDS)):
+        raise ValueError(f"Yahoo Finance sent back incomplete data for {ticker}, probably because "
+                         "it's busy. Try again in a minute.")
+    return info
 
 
 def search_tickers(query: str, limit: int = 8) -> list[dict]:
