@@ -73,6 +73,8 @@ from Yahoo Finance company data.
 ```
 app.py               Web app: layout, charts, tabs
 src/data.py          Downloads prices and company info
+src/backup.py        Saved company data for when Yahoo won't send it
+src/presets.py       The suggested stocks and funds
 src/metrics.py       Financial math (returns, volatility, drawdown, beta)
 src/grading.py       Converts metrics into scores and letter grades
 src/ui.py            Both themes, the report card layout and chart styling
@@ -104,6 +106,14 @@ Streamlit installs `requirements.txt` and reads the theme from `.streamlit/confi
 Every push to `main` redeploys the site automatically. Yahoo Finance sometimes rate-limits
 shared cloud servers; the app caches data for an hour to keep requests low, and shows a
 clear error if a download fails.
+
+When Yahoo refuses company data, the suggested stocks and funds use the copy in
+`data/backup.json`, and the page shows the date it was saved. Copies older than 120 days
+aren't used. To save a fresh copy, then commit it:
+
+```bash
+python -m scripts.update_backup
+```
 
 ## Limitations and next steps
 

@@ -21,6 +21,7 @@ if max(f.stat().st_mtime for f in Path(src.__file__).parent.glob("*.py")) > geta
     st.cache_data.clear()
 
 from src import ui
+from src.backup import at_todays_price, load_backup
 from src.data import (
     MARKET_TICKER,
     get_company_info,
@@ -42,6 +43,7 @@ from src.metrics import (
     drawdown_series,
     growth_of_10k,
 )
+from src.presets import PRESETS, WATCHLIST
 
 st.set_page_config(page_title="Stock Report Card", page_icon="assets/favicon.png", layout="wide")
 
@@ -94,25 +96,6 @@ THEME = current_theme()
 ui.set_theme(THEME)
 st.html(ui.css())
 
-# Stocks and funds I follow, with a short note on what each one is.
-WATCHLIST = {
-    "NVDA": "Nvidia. Graphics cards for gaming, and the chips behind most AI data centers.",
-    "MU": "Micron. Memory chips: the RAM and storage in phones, PCs and AI servers.",
-    "VST": "Vistra. A US power company running gas, nuclear and solar plants.",
-    "OKLO": "Oklo. A nuclear startup designing small reactors. No sales yet, so expect low grades.",
-    "VFV.TO": "Vanguard S&P 500 index fund: 500 big US companies, in Canadian dollars.",
-    "QQC.TO": "A Nasdaq 100 index fund: mostly big US tech companies, in Canadian dollars.",
-    "XEQT.TO": "iShares all-equity fund: thousands of stocks worldwide in one.",
-}
-
-# Ready-made groups of tickers so people can explore without knowing symbols.
-PRESETS = {
-    "My watchlist": list(WATCHLIST),
-    "Car makers": ["TSLA", "F", "GM", "TM", "RIVN", "HMC"],
-    "Gaming": ["NVDA", "AMD", "SONY", "NTDOY", "TTWO", "RBLX"],
-    "Big tech": ["AAPL", "MSFT", "GOOGL", "AMZN", "META"],
-    "Everyday brands": ["KO", "PEP", "PG", "WMT", "MCD", "NKE"],
-}
 WHY_I_BUILT_THIS = """
 I wanted to open a TFSA and stop leaving my money in a savings account where it barely
 grew. Before putting money into a stock, I wanted a quick way to tell whether the company
@@ -152,8 +135,18 @@ def keep_choice(key: str):
     st.session_state[f"last_{key}"] = st.session_state[key]
 
 
-# st.cache_data saves results for an hour so we don't re-download
-# the same data every time the page refreshes.
+def backup_note(saved: dict):
+    """Say so when grades use the backup. saved: {ticker: date saved}."""
+    if saved:
+        names = "" if len(saved) == 1 else f" for {', '.join(saved)}"
+        dates = " and ".join(f"{pd.Timestamp(d):%b} {pd.Timestamp(d).day}, {pd.Timestamp(d).year}"
+                             for d in sorted(set(saved.values())))
+        st.caption(f"Yahoo Finance isn't sending company data right now, so this uses a copy saved on {dates}{names}. "
+                   "Prices, returns and risk are up to date.")
+
+
+# st.cache_data saves what we download from Yahoo for an hour, so we don't
+# download the same data every time the page refreshes.
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_market(period: str):
     return get_price_history(MARKET_TICKER, period)
@@ -165,6 +158,11 @@ def load_usd_rates(currency: str, period: str):
     return None if currency == "USD" else get_usd_rates(currency, period)
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_prices(ticker: str, period: str):
+    return get_price_history(ticker, period)
+
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def load_fund_makeup(ticker: str):
     """Kept for a day: it can take several downloads, and holdings barely change."""
@@ -172,9 +170,34 @@ def load_fund_makeup(ticker: str):
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def load_stock(ticker: str, period: str):
-    prices = get_price_history(ticker, period)
+def load_company_from_yahoo(ticker: str):
     info = get_company_info(ticker)
+    return info, load_fund_makeup(ticker) if is_fund(info) else None
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def load_company(ticker: str):
+    """Company data, what a fund holds, and None, or the date it was saved if it's from the backup.
+
+    Yahoo sometimes refuses company data to shared servers like the live site's, while still
+    sending prices. The backup covers the suggested stocks. This is only kept for 10 minutes,
+    so the app soon goes back to Yahoo's own data.
+    """
+    try:
+        return *load_company_from_yahoo(ticker), None
+    except Exception:
+        backup = load_backup(ticker)
+        if backup is None:
+            raise
+        return backup["info"], backup["makeup"], backup["saved"]
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def load_stock(ticker: str, period: str):
+    prices = load_prices(ticker, period)
+    info, makeup, saved = load_company(ticker)
+    if saved:
+        info = {**at_todays_price(info, prices, saved), "savedOn": saved}
 
     # Compare with the S&P 500 in the stock's own currency, over the same dates. Otherwise a
     # Canadian S&P 500 fund looks like it beats the S&P 500 just because the dollar moved.
@@ -184,7 +207,7 @@ def load_stock(ticker: str, period: str):
     market_prices = convert_prices(market_prices[market_prices.index >= prices.index[0]], to_rates=rates)
 
     if is_fund(info):
-        metrics = collect_fund_metrics(info, load_fund_makeup(ticker), prices, market_prices)
+        metrics = collect_fund_metrics(info, makeup, prices, market_prices)
     else:
         sales_currency = main_currency(info.get("financialCurrency") or currency)
         sales_rate = 1.0
@@ -309,6 +332,7 @@ def show_report(other_matches):
                            prices.iloc[-1], day_change, currency))
 
     st.html(ui.scorecard_html(card))
+    backup_note({ticker: info["savedOn"]} if "savedOn" in info else {})
 
     with st.expander("See every metric behind the grades"):
         rows = [
@@ -385,7 +409,7 @@ def compare_page():
     period_picker()
 
     tickers = [t.strip().upper() for t in st.session_state.compare_input.split(",") if t.strip()]
-    rows = []
+    rows, saved = [], {}
     with st.spinner("Loading..."):
         for t in dict.fromkeys(tickers + [MARKET_TICKER]):  # dedupe, keep order, add the market
             try:
@@ -393,6 +417,8 @@ def compare_page():
             except Exception as error:
                 st.warning(f"Skipped {plain(t)}: {plain(error)}")
                 continue
+            if "savedOn" in info and (t != MARKET_TICKER or MARKET_TICKER in tickers):
+                saved[t] = info["savedOn"]
             # Grades come first so they fit on a phone without scrolling sideways.
             row = {"Ticker": t, "Kind": "Funds" if is_fund(info) else "Stocks", "Overall": card["overall_grade"]}
             row.update({name: c["grade"] for name, c in card["categories"].items()})
@@ -419,6 +445,7 @@ def compare_page():
     for kind, categories, group in groups:
         st.subheader(kind)
         compare_table(group, categories)
+    backup_note(saved)
 
     st.subheader("Risk vs. return")
     st.caption("Each dot is a stock or fund. Higher is better return, further right is a bumpier ride. "

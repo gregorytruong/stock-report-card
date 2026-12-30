@@ -96,17 +96,24 @@ def get_usd_rates(currency: str, period: str = "5y") -> pd.Series:
     return rates.shift(-1).fillna(rates.iloc[-1])
 
 
+def _busy_error(ticker: str) -> ValueError:
+    return ValueError(f"Yahoo Finance sent back incomplete data for {ticker}, probably because "
+                      "it's busy. Try again in a minute.")
+
+
 def get_company_info(ticker: str) -> dict:
     """Return Yahoo Finance's company summary (name, sector, P/E, margins, etc.).
 
     When Yahoo is busy it can leave out most of the data without saying so. That has to
     be an error, or a real company would be shown (and cached) as having no data.
     """
-    info = yf.Ticker(ticker).info or {}
+    try:
+        info = yf.Ticker(ticker).info or {}
+    except Exception as error:  # like "HTTP Error 401: Unauthorized", which means nothing to a visitor
+        raise _busy_error(ticker) from error
     is_company = info.get("quoteType") == "EQUITY"
     if not info.get("quoteType") or (is_company and all(info.get(f) is None for f in COMPANY_FIELDS)):
-        raise ValueError(f"Yahoo Finance sent back incomplete data for {ticker}, probably because "
-                         "it's busy. Try again in a minute.")
+        raise _busy_error(ticker)
     return info
 
 
@@ -121,9 +128,10 @@ def _fund_contents(ticker: str) -> tuple[dict, list]:
         sectors, holdings = fund.sector_weightings, fund.top_holdings
     except YFDataException:  # Yahoo has no fund page for it
         return {}, []
+    except Exception as error:
+        raise _busy_error(ticker) from error
     if holdings is None:
-        raise ValueError(f"Yahoo Finance sent back incomplete data for {ticker}, probably because "
-                         "it's busy. Try again in a minute.")
+        raise _busy_error(ticker)
     return sectors or {}, [(t, row["Name"], row["Holding Percent"]) for t, row in holdings.iterrows()]
 
 
