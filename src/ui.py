@@ -12,11 +12,12 @@ import pandas as pd
 import plotly.graph_objects as go
 
 # Two palettes, one per theme. Grades run from green (A) to brick red (F), muted so
-# the page reads like ink on paper rather than a neon dashboard.
+# the page reads like ink on paper rather than a neon dashboard. Every text color has a
+# contrast of at least 4.5 to 1, the minimum in the web accessibility rules (WCAG AA).
 THEMES = {
     "dark": {
         "GRADE_COLORS": {"A": "#86B98F", "B": "#AFC285", "C": "#D8B56A", "D": "#DB9970",
-                         "F": "#E0887E", "N/A": "#8E9196"},
+                         "F": "#E0887E", "N/A": "#989BA0"},
         "STOCK_COLOR": "#8FB3D9", "MARKET_COLOR": "#7D8187",
         "GAIN_COLOR": "#86B98F", "LOSS_COLOR": "#E0887E",
         "TEXT": "#E9E5DB", "MUTED": "#9C988F",
@@ -25,8 +26,8 @@ THEMES = {
         "SERIES": ["#8FB3D9", "#E0887E", "#AFC285", "#D8B56A", "#B9B4A9", "#7FB7B3", "#C9A27E", "#9EA3C0"],
     },
     "light": {
-        "GRADE_COLORS": {"A": "#2E6B3F", "B": "#58743A", "C": "#94701E", "D": "#A55A2C",
-                         "F": "#A3332B", "N/A": "#73757A"},
+        "GRADE_COLORS": {"A": "#2E6B3F", "B": "#506B34", "C": "#80601A", "D": "#96502A",
+                         "F": "#A3332B", "N/A": "#63666B"},
         "STOCK_COLOR": "#1F4E79", "MARKET_COLOR": "#8C8F94",
         "GAIN_COLOR": "#2E6B3F", "LOSS_COLOR": "#A3332B",
         "TEXT": "#1C1E21", "MUTED": "#5F6166",
@@ -180,6 +181,7 @@ table.rc-table td {{ padding: 10px 12px; border-bottom: 1px solid {T.TRACK}; col
 
 /* Streamlit widgets, tuned to the theme */
 [data-testid="stButtonGroup"] button {{ border-radius: 4px !important; }}
+[data-testid="stCaptionContainer"] {{ color: {T.MUTED}; opacity: 1; }}  /* Streamlit's own gray is too faint */
 [data-testid="stExpander"] details {{ background: {T.PANEL}; border-radius: 4px; border-color: {T.BORDER}; }}
 [data-testid="stPlotlyChart"] {{ background: {T.PANEL}; border: 1px solid {T.BORDER}; border-radius: 4px; }}
 
@@ -189,7 +191,7 @@ table.rc-table td {{ padding: 10px 12px; border-bottom: 1px solid {T.TRACK}; col
   .rc-stat:nth-child(n+3) {{ border-top: 1px solid {T.BORDER}; }}
 }}
 @media (max-width: 640px) {{
-  .st-key-topnav [data-testid="stButtonGroup"] button {{ padding: 4px 8px !important; min-width: 0 !important; }}
+  .st-key-topnav [data-testid="stButtonGroup"] button {{ padding: 4px 8px !important; }}
   .st-key-topnav [data-testid="stButtonGroup"] button p {{ font-size: .85rem; }}
   /* Quick picks: one row you can swipe, instead of a stack that pushes the grade down */
   .st-key-picks [data-testid="stButtonGroup"] > div {{ flex-wrap: nowrap !important; overflow-x: auto;
@@ -216,6 +218,18 @@ table.rc-table td {{ padding: 10px 12px; border-bottom: 1px solid {T.TRACK}; col
   .rc-rank .co {{ display: none; }}
   .rc-header {{ flex-wrap: wrap; }}
   .rc-price, .rc-change {{ text-align: left; }}
+}}
+/* Phones and touch screens: everything you tap is at least 44px tall */
+@media (max-width: 640px), (pointer: coarse) {{
+  [data-testid="stButtonGroup"] button {{ min-height: 44px !important; min-width: 44px !important; }}
+  [data-testid="stTextInputRootElement"], [data-testid="stSelectbox"] [role="group"] {{ height: 44px !important; }}
+  [data-testid="stTextInputRootElement"] input {{ height: 100%; }}
+  [data-testid="stCheckbox"] label {{ min-height: 44px; align-items: center; }}
+  [data-testid="stExpander"] summary {{ min-height: 44px; }}
+  /* The "?" icons look the same, but a tap just outside them counts too */
+  [data-testid] [data-testid="stTooltipHoverTarget"] button {{ position: relative;
+    min-height: 0 !important; min-width: 0 !important; }}
+  [data-testid="stTooltipHoverTarget"] button::after {{ content: ""; position: absolute; inset: -8px; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
   .rc-skel {{ animation: none; }}
