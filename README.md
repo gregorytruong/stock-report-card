@@ -57,6 +57,8 @@ For funds that hold other funds (like VFV and XEQT), the app looks inside those 
 real companies.
 
 Each metric is scaled to a **0-100 score** between a "worst" and "best" cutoff.
+For companies, half of the profit margin, return on equity and P/E scores come from ranking
+them against their own industry, so a grocery chain isn't graded like a software company.
 Categories average their metrics, and the overall grade averages the categories.
 Risk metrics are calculated from 5 years of daily prices; the other metrics come
 from Yahoo Finance company data.
@@ -74,6 +76,7 @@ from Yahoo Finance company data.
 app.py               Web app: layout, charts, tabs
 src/data.py          Downloads prices and company info
 src/backup.py        Saved company data for when Yahoo won't send it
+src/industries.py    What's normal in each industry
 src/presets.py       The suggested stocks and funds
 src/metrics.py       Financial math (returns, volatility, drawdown, beta)
 src/grading.py       Converts metrics into scores and letter grades
@@ -117,8 +120,10 @@ python -m scripts.update_backup
 
 ## Limitations and next steps
 
-- The cutoffs are general rules of thumb. A software company and a grocery chain have
-  very different "normal" margins, so a next step is grading against **industry peers**.
+- The cutoffs are general rules of thumb, and Yahoo's industries can mix quite different
+  companies. Growth and risk aren't compared by industry.
+- The industry numbers in `data/industries.json` don't update by themselves. To refresh them,
+  run `python -m scripts.update_industries` and commit the result (it changes grades a little).
 - Non-US stocks are compared with the S&P 500 in their own currency, using Yahoo's daily
   exchange rates. The Compare page converts everything to US dollars.
 - Yahoo Finance data can be missing for some tickers (ETFs have no profit margin, for example).
