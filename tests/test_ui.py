@@ -123,3 +123,35 @@ def test_verdict_names_the_weak_subject(overall, grades, verdict):
     names = ("Growth", "Profitability", "Valuation", "Risk")
     card = {"overall_grade": overall, "categories": {n: {"grade": g} for n, g in zip(names, grades, strict=True)}}
     assert verdict_for(card) == verdict
+
+
+def contrast(color, background):
+    """How readable a color is on a background, from 1 (invisible) to 21 (black on white). WCAG's formula."""
+    def brightness(hex_color):
+        parts = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (p / 12.92 if p <= 0.03928 else ((p + 0.055) / 1.055) ** 2.4 for p in parts)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    light, dark = sorted((brightness(color), brightness(background)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def tint(color, background, strength=0.08):  # the faint fill behind a grade letter, see grade_chip
+    mixed = [round(int(color[i:i + 2], 16) * strength + int(background[i:i + 2], 16) * (1 - strength))
+             for i in (1, 3, 5)]
+    return "#" + "".join(f"{value:02X}" for value in mixed)
+
+
+def test_contrast_formula():
+    assert contrast("#000000", "#FFFFFF") == pytest.approx(21)
+    assert contrast("#777777", "#FFFFFF") == pytest.approx(4.48, abs=0.01)
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_all_text_colors_are_readable(mode):
+    theme = THEMES[mode]
+    text = {**theme["GRADE_COLORS"], **{name: theme[name] for name in ("TEXT", "MUTED", "GAIN_COLOR", "LOSS_COLOR")}}
+    for name, color in text.items():
+        for background in ("BG", "PANEL"):
+            assert contrast(color, theme[background]) >= 4.5, (name, background)
+    for grade, color in theme["GRADE_COLORS"].items():
+        assert contrast(color, tint(color, theme["PANEL"])) >= 4.5, grade
