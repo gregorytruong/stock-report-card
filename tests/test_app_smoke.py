@@ -335,3 +335,40 @@ def test_other_matches_can_be_picked(monkeypatch, query, label):
     box.set_value(1).run()
     assert not at.exception
     assert "Apple Inc." in page_html(at)
+
+
+def refuse_company_data(monkeypatch):
+    def refuse(ticker):
+        raise ValueError("Yahoo is busy")
+    monkeypatch.setattr(data, "get_company_info", refuse)
+
+
+def test_backup_is_used_and_labeled_when_yahoo_refuses(monkeypatch):
+    refuse_company_data(monkeypatch)
+    for ticker in ("NVDA", "VFV.TO"):
+        at = run_app(q=ticker)
+        assert not at.exception and not at.error
+        assert "No overall score" not in page_html(at)
+        assert any("uses a copy saved on" in c.value for c in at.caption)
+
+
+def test_no_backup_note_when_yahoo_works():
+    at = run_app(q="NVDA")
+    assert not any("copy saved" in c.value for c in at.caption)
+
+
+def test_stocks_without_a_backup_still_show_the_error(monkeypatch):
+    refuse_company_data(monkeypatch)
+    at = run_app(q="ATZ.TO")
+    assert not at.exception
+    assert "Yahoo is busy" in at.error[0].value
+
+
+def test_compare_page_names_the_stocks_that_use_the_backup(monkeypatch):
+    refuse_company_data(monkeypatch)
+    at = run_app(page="Compare")
+    at.text_input(key="compare_input").set_value("AAPL, KO, ATZ.TO").run()
+    assert not at.exception
+    assert set(at.dataframe[0].value["Ticker"]) == {"AAPL", "KO"}
+    note = next(c.value for c in at.caption if "copy saved" in c.value)
+    assert "for AAPL, KO." in note  # and not SPY, which nobody typed in
