@@ -133,3 +133,8 @@ def test_get_price_history_drops_missing_and_broken_prices(monkeypatch):
     prices = data.get_price_history("TEST")
     assert len(prices) == 97
     assert prices.notna().all() and (prices > 0).all()
+
+
+@pytest.mark.parametrize("score, grade", [(64.6, "B"), (64.4, "C"), (79.5, "A"), (34.9, "D"), (34.4, "F")])
+def test_grade_matches_the_rounded_score_on_the_page(score, grade):
+    assert letter_grade(score) == grade

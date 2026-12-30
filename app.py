@@ -34,6 +34,7 @@ from src.data import (
     search_tickers,
 )
 from src.grading import CATEGORIES, FUND_CATEGORIES, build_report_card, format_value
+from src.industries import find_peers, load_industries
 from src.metrics import (
     annualized_return,
     annualized_volatility,
@@ -135,10 +136,10 @@ def keep_choice(key: str):
     st.session_state[f"last_{key}"] = st.session_state[key]
 
 
-def backup_note(saved: dict):
+def backup_note(saved: dict, name_them: bool = False):
     """Say so when grades use the backup. saved: {ticker: date saved}."""
     if saved:
-        names = "" if len(saved) == 1 else f" for {', '.join(saved)}"
+        names = f" for {', '.join(saved)}" if name_them else ""
         dates = " and ".join(f"{pd.Timestamp(d):%b} {pd.Timestamp(d).day}, {pd.Timestamp(d).year}"
                              for d in sorted(set(saved.values())))
         st.caption(f"Yahoo Finance isn't sending company data right now, so this uses a copy saved on {dates}{names}. "
@@ -219,7 +220,8 @@ def load_stock(ticker: str, period: str):
     usd_prices = convert_prices(prices, from_rates=rates)
     metrics["annual_return_usd"] = annualized_return(usd_prices)
     metrics["volatility_usd"] = annualized_volatility(usd_prices)
-    return info, prices, market_prices, metrics, build_report_card(metrics, "fund" if is_fund(info) else "stock")
+    card = build_report_card(metrics, "fund") if is_fund(info) else build_report_card(metrics, peers=find_peers(info))
+    return info, prices, market_prices, metrics, card
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -334,6 +336,11 @@ def show_report(other_matches):
     st.html(ui.scorecard_html(card))
     backup_note({ticker: info["savedOn"]} if "savedOn" in info else {})
 
+    if card["peers"]:
+        peers = card["peers"]
+        st.caption(f"Profitability and P/E are also compared with {peers['companies']} "
+                   f"companies in its {peers['group']}, {plain(peers['name'])}.")
+
     with st.expander("See every metric behind the grades"):
         rows = [
             {"Category": name, **detail}
@@ -342,7 +349,10 @@ def show_report(other_matches):
         ]
         st.dataframe(
             pd.DataFrame(rows), hide_index=True, width="stretch",
-            column_config={"Score": st.column_config.ProgressColumn(
+            column_order=[c for c in ("Category", "Metric", "Value", "Industry", "Score") if c in rows[0]],
+            column_config={"Industry": st.column_config.TextColumn(
+                "Industry middle", help="Half the companies in its industry are above this, and half are below."),
+                "Score": st.column_config.ProgressColumn(
                 min_value=0, max_value=100, format="%.0f")},
         )
 
@@ -445,7 +455,7 @@ def compare_page():
     for kind, categories, group in groups:
         st.subheader(kind)
         compare_table(group, categories)
-    backup_note(saved)
+    backup_note(saved, name_them=True)
 
     st.subheader("Risk vs. return")
     st.caption("Each dot is a stock or fund. Higher is better return, further right is a bumpier ride. "
@@ -499,6 +509,10 @@ def methodology_page():
 Each metric gets a **score from 0 to 100** based on where it falls between a
 "worst" and a "best" cutoff. Each category is the average of its metrics, and
 the overall grade is the average of the four categories.
+
+For companies, **half of the profit margin, return on equity and P/E scores** come from comparing
+them with their own industry: beating 70% of it scores 70. That way a grocery chain, which
+keeps 2 or 3 cents of each dollar, isn't graded as if it sold software.
 """
     )
     st.html(ui.grade_table_html())
@@ -538,6 +552,17 @@ US company:
 - **Volatility, best at 15% a year.** That's close to how much the S&P 500 itself swings
   in a typical year. At 60%, the price can halve or double within a year.
 
+**How industries are compared.** I use US-listed companies worth over $1 billion, or over
+$300 million in industries with too few of those. If there still aren't 8, the company is
+compared with its whole sector. A dash under "Industry middle" means too few of them had that
+number, like a P/E when most of them lose money, so only the fixed cutoffs count.
+
+- **Why only half?** If a whole industry is overpriced, its cheapest stock can still be a bad deal,
+  and beating other companies that lose money isn't the same as making money. The fixed
+  cutoffs keep the grades honest. Losing money always scores 0.
+- **What isn't compared:** growth and risk, because a big price drop hurts the same in any
+  industry, and price-to-sales, because the companies that keep the most profit deserve a higher one.
+
 **Funds are graded differently.** An index fund like SPY has no sales or profit of its own.
 I first left funds without a grade, because on risk alone they beat every real company. Now
 they get their own four subjects, and the Compare page ranks them apart from stocks:
@@ -563,11 +588,13 @@ from the report card. Grades are the same on both.
 **When Yahoo's numbers disagree.** If a company's profit margin doesn't match its own profit
 and sales figures, it shows "Conflicting data" and isn't graded.
 
-**Limitations:** the cutoffs are general rules of thumb. Different industries have
-different "normal" numbers (software has higher margins than grocery stores),
-and a good grade doesn't mean the price will go up.
+**Limitations:** the cutoffs are general rules of thumb, and Yahoo's industries can mix
+quite different companies. A good grade doesn't mean the price will go up.
 """
     )
+    saved = load_industries().get("saved")
+    if saved:
+        st.caption(f"Industry numbers are from {pd.Timestamp(saved):%B %Y}.")
 
 
 # ---------------------------------------------------------- Terms & privacy

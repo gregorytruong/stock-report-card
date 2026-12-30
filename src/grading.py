@@ -2,11 +2,16 @@
 
 import math
 
+import numpy as np
+
+from src.industries import METRICS as INDUSTRY_METRICS
+
 # Each rule is: (label, metric key, worst value, best value, display format).
 # A metric at its "worst" value scores 0, at its "best" scores 100, and values
 # in between are scaled in a straight line. When worst > best (like P/E),
 # lower numbers are better. The cutoffs are rough rules of thumb from common
-# analyst benchmarks, not official standards.
+# analyst benchmarks, not official standards. Profitability and P/E are also compared with the
+# company's industry, and that counts for half of their score (see score_against_peers).
 CATEGORIES = {
     "Growth": [
         ("Revenue growth (quarter vs. a year ago)", "revenue_growth", 0.00, 0.25, "pct"),
@@ -121,9 +126,24 @@ def score_metric(value, worst, best):
     return max(0.0, min(100.0, score))
 
 
+def score_against_peers(value, metric, peers):
+    """How much of its industry a company beats, from 0 to 100. None when there's nothing to compare.
+
+    Losing money always scores 0, even in an industry where most companies lose money.
+    """
+    spread = (peers or {}).get(metric)
+    if value is None or not spread or metric not in INDUSTRY_METRICS:
+        return None
+    if value <= 0 or math.isinf(value):
+        return 0.0
+    share_below = float(np.interp(value, spread, np.linspace(0, 100, len(spread))))
+    return 100 - share_below if INDUSTRY_METRICS[metric] else share_below  # a lower P/E is better
+
+
 def letter_grade(score):
     if score is None:
         return "N/A"
+    score = round(score)  # the page shows whole numbers, so 64.6 is shown as 65 and has to be a B
     if score >= 80:
         return "A"
     if score >= 65:
@@ -160,25 +180,29 @@ def _average(scores):
     return sum(scores) / len(scores) if scores else None
 
 
-def build_report_card(metrics: dict, kind: str = "stock") -> dict:
+def build_report_card(metrics: dict, kind: str = "stock", peers: dict | None = None) -> dict:
     """Score every category and the stock or fund overall. kind is "stock" or "fund".
 
-    Returns {"categories": {name: {...}}, "overall_score": float, "overall_grade": str}.
+    peers is the company's industry (see find_peers). Without it, only the fixed cutoffs count.
+
+    Returns {"categories": {name: {...}}, "overall_score": float, "overall_grade": str, "peers": {...}}.
     """
     all_rules, min_categories, key_categories = KINDS[kind]
     categories = {}
     for name, rules in all_rules.items():
         details = []
-        for label, key, worst, best, kind in rules:
+        for label, key, worst, best, display in rules:
             value = metrics.get(key)
-            details.append(
-                {
-                    "Metric": label,
-                    "Value": "Conflicting data" if key in metrics.get("conflicts", ())
-                    else format_value(value, kind),
-                    "Score": score_metric(value, worst, best),
-                }
-            )
+            detail = {
+                "Metric": label,
+                "Value": "Conflicting data" if key in metrics.get("conflicts", ())
+                else format_value(value, display),
+                "Score": _average([score_metric(value, worst, best), score_against_peers(value, key, peers)]),
+            }
+            if peers:
+                spread = peers.get(key) if key in INDUSTRY_METRICS else None
+                detail["Industry"] = format_value(spread[len(spread) // 2], display) if spread else "–"
+            details.append(detail)
         category_score = _average(d["Score"] for d in details)
         summary = summary_for(name, category_score)
         if name == "Valuation" and _is_losing_money(metrics):
@@ -200,4 +224,5 @@ def build_report_card(metrics: dict, kind: str = "stock") -> dict:
         "categories": categories,
         "overall_score": overall_score,
         "overall_grade": letter_grade(overall_score),
+        "peers": {k: peers[k] for k in ("name", "group", "companies")} if peers else None,
     }

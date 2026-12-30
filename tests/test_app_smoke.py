@@ -372,3 +372,14 @@ def test_compare_page_names_the_stocks_that_use_the_backup(monkeypatch):
     assert set(at.dataframe[0].value["Ticker"]) == {"AAPL", "KO"}
     note = next(c.value for c in at.caption if "copy saved" in c.value)
     assert "for AAPL, KO." in note  # and not SPY, which nobody typed in
+    at.text_input(key="compare_input").set_value("KO").run()
+    assert "for KO." in next(c.value for c in at.caption if "copy saved" in c.value)
+
+
+def test_report_card_says_which_industry_it_was_compared_with():
+    at = run_app(q="NVDA")
+    assert any("companies in its industry, Semiconductors" in c.value for c in at.caption)
+    assert "Industry" in at.dataframe[0].value
+    fund = run_app(q="SPYX")
+    assert not any("in its industry" in c.value for c in fund.caption)
+    assert "Industry" not in fund.dataframe[0].value
