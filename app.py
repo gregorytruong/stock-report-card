@@ -44,7 +44,8 @@ from src.metrics import (
     drawdown_series,
     growth_of_10k,
 )
-from src.presets import PRESETS, WATCHLIST
+from src.presets import CREATORS_LIST, MY_LIST, PRESETS, WATCHLIST
+from src.watchlist import MAX_TICKERS, ask_browser, combine, make_change
 
 st.set_page_config(page_title="Stock Report Card", page_icon="assets/favicon.png", layout="wide")
 
@@ -103,7 +104,7 @@ grew. Before putting money into a stock, I wanted a quick way to tell whether th
 behind it was actually any good. So I picked four things analysts look at, set a cutoff
 for each, and made the app explain every grade in plain English.
 
-The watchlist is the mix of stocks and index funds I actually follow.
+The "Creator's list" is the mix of stocks and index funds I actually follow.
 """
 # Zoom buttons above the price chart, in months back from the latest price (None = the whole time period).
 CHART_RANGES = {"1M": 1, "6M": 6, "1Y": 12, "Full period": None}
@@ -241,6 +242,43 @@ def find_stocks(query: str):
     return rank_matches(query, matches)
 
 
+def load_my_list() -> list[str]:
+    """The visitor's own watchlist. The browser sends it a moment after the page opens."""
+    state = st.session_state
+    known = ask_browser(state.get("list_change"), state.get("browser_list"))
+    just_arrived = known and not state.get("browser_list") and not state.get("list_change")
+    state.browser_list = known
+    state.my_list = combine(known, state.get("list_change"), state.get("my_list", []))
+    if just_arrived:
+        # This run can start before the browser has drawn the first one, and then the boxes would
+        # show up empty. Setting them again makes Streamlit send their values again.
+        for key in ("page", "query", "compare_input"):
+            if key in state:
+                state[key] = state[key]
+        if state.my_list:  # someone who's been here before: start with their stocks
+            state.browse = MY_LIST
+            if state.get("compare_input") == ", ".join(PRESETS[CREATORS_LIST]):
+                state.compare_input = ", ".join(state.my_list)
+    return state.my_list
+
+
+def change_my_list(ticker: str, save: bool):
+    """on_click for the save and remove buttons."""
+    st.session_state.list_change = make_change(ticker, save)
+    st.toast(f"Saved. Find {plain(ticker)} under Browse, in {MY_LIST}." if save
+             else f"Removed {plain(ticker)} from {MY_LIST}.")
+
+
+def watchlist_button(ticker: str):
+    saved = ticker in MY_TICKERS
+    full = len(MY_TICKERS) >= MAX_TICKERS and not saved
+    st.button("Remove from my watchlist" if saved else "Save to my watchlist", key="save_button",
+              disabled=full, on_click=change_my_list, args=(ticker, not saved),
+              help=f"Your watchlist is full ({MAX_TICKERS} stocks). Remove one first." if full else None)
+    if saved and not (st.session_state.browser_list or {"works": True})["works"]:
+        st.caption("Your browser is blocking saved data, so this list will be gone when you close the page.")
+
+
 def use_preset_ticker():
     """When a quick-pick ticker is clicked, put it in the search box."""
     if st.session_state.quick_pick:
@@ -250,8 +288,11 @@ def use_preset_ticker():
 def use_preset_group():
     """When a group is clicked on the Compare page, fill in its tickers."""
     if st.session_state.compare_group:
-        st.session_state.compare_input = ", ".join(PRESETS[st.session_state.compare_group])
+        st.session_state.compare_input = ", ".join(GROUPS[st.session_state.compare_group])
 
+
+MY_TICKERS = load_my_list()
+GROUPS = {MY_LIST: MY_TICKERS, **PRESETS}
 
 # --------------------------------------------------------- Top navigation
 with st.container(key="topbar", horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
@@ -283,10 +324,15 @@ def report_card_page():
     st.html(ui.hero_html())
     with st.container(key="searchrow", horizontal=True, vertical_alignment="bottom"):
         st.text_input("Search a company or ticker", key="query", placeholder="e.g. Aritzia or AAPL")
-        group = st.selectbox("Browse", list(PRESETS), width=160)
+        if "browse" not in st.session_state:
+            st.session_state.browse = MY_LIST if MY_TICKERS else CREATORS_LIST
+        group = st.selectbox("Browse", list(GROUPS), key="browse", width=160)
     with st.container(key="picks"):
-        st.pills("Quick picks", PRESETS[group], key="quick_pick", on_change=use_preset_ticker,
-                 label_visibility="collapsed")
+        if GROUPS[group]:
+            st.pills("Quick picks", GROUPS[group], key="quick_pick", on_change=use_preset_ticker,
+                     label_visibility="collapsed")
+        else:
+            st.caption("Nothing saved yet. Open a stock and press **Save to my watchlist** under its grades.")
 
     report, other_matches = st.container(), st.container()  # other_matches sits under the report
     with report:
@@ -334,6 +380,7 @@ def show_report(other_matches):
                            prices.iloc[-1], day_change, currency))
 
     st.html(ui.scorecard_html(card))
+    watchlist_button(ticker)
     backup_note({ticker: info["savedOn"]} if "savedOn" in info else {})
 
     if card["peers"]:
@@ -357,7 +404,7 @@ def show_report(other_matches):
         )
 
     if ticker in WATCHLIST:
-        st.caption(f"On my watchlist: {WATCHLIST[ticker]}")
+        st.caption(f"On the creator's list: {WATCHLIST[ticker]}")
 
     st.subheader("Performance and risk")
     period_picker()
@@ -409,13 +456,13 @@ def show_report(other_matches):
 # ------------------------------------------------------------------ Compare
 def compare_page():
     if "compare_input" not in st.session_state:
-        st.session_state.compare_input = ", ".join(PRESETS["My watchlist"])
+        st.session_state.compare_input = ", ".join(MY_TICKERS or PRESETS[CREATORS_LIST])
 
     st.header("Compare stocks and funds")
     st.text_input("Tickers, separated by commas", key="compare_input",
                   help="Non-US stocks need their exchange suffix, like ATZ.TO for Aritzia. "
                        "Search by name on the Report card page to find it.")
-    st.pills("Load a group", list(PRESETS), key="compare_group", on_change=use_preset_group)
+    st.pills("Load a group", [name for name in GROUPS if GROUPS[name]], key="compare_group", on_change=use_preset_group)
     period_picker()
 
     tickers = [t.strip().upper() for t in st.session_state.compare_input.split(",") if t.strip()]
@@ -600,7 +647,7 @@ quite different companies. A good grade doesn't mean the price will go up.
 # ---------------------------------------------------------- Terms & privacy
 def terms_page():
     st.header("Terms and privacy")
-    st.caption("Last updated November 27, 2026")
+    st.caption("Last updated December 31, 2026")
     st.markdown(
         """
 **What this is.** Stock Report Card is a student project that turns public market data
@@ -616,7 +663,8 @@ don't scrape this site or resell what it shows.
 and no ads, and the app doesn't add any tracking or analytics of its own (Streamlit's usage
 stats are switched off). What you type in the search box is sent to Yahoo Finance to
 look up the stock, and it shows up in the page address so links can be shared. Your
-dark or light mode choice is saved in your own browser.
+dark or light mode choice and your watchlist are saved in your own browser. The app reads the
+watchlist while you're using it, but doesn't keep a copy. Clearing your browser's data deletes it.
 
 **Hosting.** The app runs on Streamlit Community Cloud. Streamlit keeps its own server logs,
 and if you're signed in to Streamlit it may show the app owner that you viewed the app. That
