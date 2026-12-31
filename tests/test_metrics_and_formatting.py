@@ -143,6 +143,19 @@ def test_convert_prices_there_and_back():
     assert list(convert_prices(prices, from_rates=rates, to_rates=rates)) == list(prices)
 
 
+def test_beta_counts_the_next_day_for_exchanges_that_close_early():
+    """A made-up Tokyo stock that moves 1.5 times as much as New York, mostly a day later."""
+    rng = np.random.default_rng(5)
+    moves = rng.normal(0, 0.01, 1000)
+    market = make_prices(100 * np.cumprod(1 + moves))
+    stock = make_prices(100 * np.cumprod(1 + 0.3 * moves + 1.2 * np.roll(moves, 1) + rng.normal(0, 0.003, 1000)))
+    assert beta(stock, market) == pytest.approx(0.3, abs=0.1)  # what it used to say
+    assert beta(stock, market, closes_early=True) == pytest.approx(1.5, abs=0.05)
+    assert collect_metrics({}, stock, market, closes_early=True)["beta"] == pytest.approx(1.5, abs=0.05)
+    makeup = {"biggest_sector": None, "top_ten": None}
+    assert collect_fund_metrics({}, makeup, stock, market, closes_early=True)["beta"] == pytest.approx(1.5, abs=0.05)
+
+
 def test_beta_ignores_days_when_only_one_market_was_open():
     market = wobbly_prices(4)
     assert beta(market.drop(market.index[50:200:10]), market) == pytest.approx(1.0)

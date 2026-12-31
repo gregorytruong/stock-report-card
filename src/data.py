@@ -32,6 +32,17 @@ MIN_TRADING_DAYS = 60
 MAX_DAYS_SINCE_LAST_TRADE = 14
 
 
+# Yahoo ticker endings for exchanges that close at about the same time as New York: Canada,
+# Mexico and Brazil. US stocks have no ending.
+NEW_YORK_HOURS = {"TO", "V", "NE", "CN", "MX", "SA"}
+
+
+def closes_before_new_york(ticker: str) -> bool:
+    """True for stocks on overseas exchanges, like 7203.T (Tokyo) or SHEL.L (London)."""
+    _, dot, ending = ticker.upper().rpartition(".")
+    return bool(dot) and ending not in NEW_YORK_HOURS
+
+
 def validate_prices(prices: pd.Series, ticker: str, today: pd.Timestamp | None = None) -> None:
     """Raise a clear error when there isn't enough usable price data.
 

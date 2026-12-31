@@ -64,6 +64,8 @@ them against their own industry, so a grocery chain isn't graded like a software
 Categories average their metrics, and the overall grade averages the categories.
 Risk metrics are calculated from 5 years of daily prices; the other metrics come
 from Yahoo Finance company data.
+Exchanges in Asia and Europe close before New York, so beta for stocks there counts the
+S&P 500's move on the same day and the day before.
 
 ## Tech stack
 

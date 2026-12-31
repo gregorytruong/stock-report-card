@@ -24,6 +24,7 @@ from src import ui
 from src.backup import at_todays_price, load_backup
 from src.data import (
     MARKET_TICKER,
+    closes_before_new_york,
     get_company_info,
     get_fund_makeup,
     get_price_history,
@@ -208,15 +209,16 @@ def load_stock(ticker: str, period: str):
     market_prices = load_market(period)
     market_prices = convert_prices(market_prices[market_prices.index >= prices.index[0]], to_rates=rates)
 
+    closes_early = closes_before_new_york(ticker)
     if is_fund(info):
-        metrics = collect_fund_metrics(info, makeup, prices, market_prices)
+        metrics = collect_fund_metrics(info, makeup, prices, market_prices, closes_early)
     else:
         sales_currency = main_currency(info.get("financialCurrency") or currency)
         sales_rate = 1.0
         if sales_currency != currency:
             per_usd = [1.0 if r is None else r.iloc[-1] for r in (rates, load_usd_rates(sales_currency, period))]
             sales_rate = per_usd[0] / per_usd[1]
-        metrics = collect_metrics(info, prices, market_prices, sales_rate)
+        metrics = collect_metrics(info, prices, market_prices, sales_rate, closes_early)
     # The Compare page puts stocks from different countries side by side, so it needs one currency.
     usd_prices = convert_prices(prices, from_rates=rates)
     metrics["annual_return_usd"] = annualized_return(usd_prices)
@@ -584,7 +586,8 @@ well it uses shareholders' money (return on equity).
 **Valuation:** how much you pay for each dollar of profit or sales (P/E, P/S). Lower is cheaper.
 
 **Risk:** volatility (daily swings), worst drop from a peak, and beta (how much the
-stock moves when the S&P 500 moves).
+stock moves when the S&P 500 moves). Exchanges in Asia and Europe close before New York, so stocks
+there react to part of a US move the next day. Their beta counts both days.
 
 **Why these cutoffs.** Each one is my own call, based on what's normal for a big
 US company:
