@@ -18,6 +18,7 @@ import pandas as pd
 import yfinance as yf
 from yfinance.const import SECTOR_INDUSTY_MAPPING
 
+from src.data import is_preferred
 from src.industries import INDUSTRIES_FILE, METRICS, industry_name
 
 BIG = 1e9  # compare with companies worth over $1 billion...
@@ -64,6 +65,8 @@ def collect() -> pd.DataFrame:
     for sector, industries in SECTOR_INDUSTY_MAPPING.items():
         for industry in sorted(industries - NOT_BUSINESSES):
             for quote in screen(yf.EquityQuery("eq", ["industry", industry])):
+                if is_preferred(quote["symbol"]):
+                    continue
                 companies[quote["symbol"]] = {
                     "name": quote.get("longName"), "sector": sector, "industry": industry_name(industry),
                     "market_cap": quote.get("marketCap") or 0,

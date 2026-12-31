@@ -181,8 +181,8 @@ def load_company(ticker: str):
     """Company data, what a fund holds, and None, or the date it was saved if it's from the backup.
 
     Yahoo sometimes refuses company data to shared servers like the live site's, while still
-    sending prices. The backup covers the suggested stocks. This is only kept for 10 minutes,
-    so the app soon goes back to Yahoo's own data.
+    sending prices. The backup covers the suggested stocks and the 500 biggest US-listed companies.
+    This is only kept for 10 minutes, so the app soon goes back to Yahoo's own data.
     """
     try:
         return *load_company_from_yahoo(ticker), None
@@ -330,7 +330,7 @@ def show_report(other_matches):
     parts = ("Fund", info.get("fundFamily")) if fund else (info.get("sector"), info.get("industry"))
     subtitle = " · ".join(x for x in parts if x)
     currency = info.get("currency") or "USD"
-    st.html(ui.header_html(info.get("longName") or ticker, ticker, subtitle,
+    st.html(ui.header_html(info.get("longName") or info.get("shortName") or ticker, ticker, subtitle,
                            prices.iloc[-1], day_change, currency))
 
     st.html(ui.scorecard_html(card))
