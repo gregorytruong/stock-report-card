@@ -1,5 +1,9 @@
 """The stocks and funds the app suggests. Each one also has a saved copy in data/backup.json."""
 
+# Visitors save their own stocks under MY_LIST. Mine are under CREATORS_LIST.
+MY_LIST = "My watchlist"
+CREATORS_LIST = "Creator's list"
+
 # Stocks and funds I follow, with a short note on what each one is.
 WATCHLIST = {
     "NVDA": "Nvidia. Graphics cards for gaming, and the chips behind most AI data centers.",
@@ -13,7 +17,7 @@ WATCHLIST = {
 
 # Ready-made groups of tickers so people can explore without knowing symbols.
 PRESETS = {
-    "My watchlist": list(WATCHLIST),
+    CREATORS_LIST: list(WATCHLIST),
     "Car makers": ["TSLA", "F", "GM", "TM", "RIVN", "HMC"],
     "Gaming": ["NVDA", "AMD", "SONY", "NTDOY", "TTWO", "RBLX"],
     "Big tech": ["AAPL", "MSFT", "GOOGL", "AMZN", "META"],

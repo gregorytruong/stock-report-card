@@ -222,6 +222,7 @@ table.rc-table td {{ padding: 10px 12px; border-bottom: 1px solid {T.TRACK}; col
 /* Phones and touch screens: everything you tap is at least 44px tall */
 @media (max-width: 640px), (pointer: coarse) {{
   [data-testid="stButtonGroup"] button {{ min-height: 44px !important; min-width: 44px !important; }}
+  [data-testid="stButton"] button {{ min-height: 44px; }}
   [data-testid="stTextInputRootElement"], [data-testid="stSelectbox"] [role="group"] {{ height: 44px !important; }}
   [data-testid="stTextInputRootElement"] input {{ height: 100%; }}
   [data-testid="stCheckbox"] label {{ min-height: 44px; align-items: center; }}

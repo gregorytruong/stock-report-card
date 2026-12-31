@@ -19,7 +19,7 @@ try to predict prices.
 I wanted to open a TFSA and stop leaving my money in a savings account where it barely
 grew. Before putting money into a stock, I wanted a quick way to tell whether the company
 behind it was actually any good. So I picked four things analysts look at, set a cutoff for
-each, and made the app explain every grade in plain English. The app opens on my watchlist,
+each, and made the app explain every grade in plain English. The app opens on my own list,
 which is the mix of stocks and index funds I actually follow.
 
 ## What's in it
@@ -30,7 +30,9 @@ which is the mix of stocks and index funds I actually follow.
   amount in the S&P 500.
 - **Drops from peak:** how far the stock fell below its high, day by day.
 - **Compare:** rank a list of tickers, with a risk vs. return chart.
-- **My watchlist:** Nvidia, Micron, Vistra, Oklo and three index funds, each with a note on
+- **My watchlist:** save up to 20 stocks and funds. The list stays in your own browser, so there's
+  no account, but it doesn't follow you to another device.
+- **Creator's list:** Nvidia, Micron, Vistra, Oklo and three index funds, each with a note on
   why it's there. The Methodology page explains why I picked each cutoff.
 - **Dark and light mode**, and links that keep your stock, page and time period.
 
@@ -77,6 +79,7 @@ app.py               Web app: layout, charts, tabs
 src/data.py          Downloads prices and company info
 src/backup.py        Saved company data for when Yahoo won't send it
 src/industries.py    What's normal in each industry
+src/watchlist.py     Each visitor's own watchlist, kept in their browser
 src/presets.py       The suggested stocks and funds
 src/metrics.py       Financial math (returns, volatility, drawdown, beta)
 src/grading.py       Converts metrics into scores and letter grades

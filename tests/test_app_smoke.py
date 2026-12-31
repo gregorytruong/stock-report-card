@@ -224,7 +224,7 @@ def test_opens_on_a_watchlist_stock_with_its_note():
     at = run_app()
     assert not at.exception
     assert at.text_input(key="query").value == "NVDA"
-    assert any("On my watchlist" in c.value for c in at.caption)
+    assert any("On the creator's list" in c.value for c in at.caption)
 
 
 def test_methodology_explains_why_i_built_it():
