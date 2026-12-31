@@ -62,17 +62,28 @@ def max_drawdown(prices: pd.Series) -> float:
     return drawdown_series(prices).min()
 
 
-def beta(stock_prices: pd.Series, market_prices: pd.Series) -> float:
+def beta(stock_prices: pd.Series, market_prices: pd.Series, closes_early: bool = False) -> float:
     """How much the stock tends to move when the market moves.
 
     1.0 = moves with the market, 2.0 = moves twice as much, 0.5 = half as much.
     Calculated as covariance(stock, market) / variance(market) of daily returns.
     Days when only one of the two markets was open are dropped before working out the
     returns, so each pair of returns covers the same stretch of time.
+
+    closes_early is for exchanges that close before New York. Tokyo is shut while New York
+    trades, so it reacts to a US move the next day. Then the stock is compared with the market's
+    moves on the same day and the day before, and the two betas are added up (a "Dimson beta").
+    Without this, Toyota's beta in Tokyo came out at 0.14, but 0.74 for its shares in New York.
     """
     prices = pd.concat([stock_prices, market_prices], axis=1, join="inner").dropna()
     returns = prices.pct_change().dropna()
     returns.columns = ["stock", "market"]
+    if closes_early:
+        returns["day_before"] = returns["market"].shift(1)
+        returns = returns.dropna()
+        moves = returns[["market", "day_before"]]
+        covariances = moves.apply(returns["stock"].cov)
+        return float(np.linalg.solve(moves.cov(), covariances).sum())
     return returns["stock"].cov(returns["market"]) / returns["market"].var()
 
 
@@ -105,12 +116,12 @@ def _clean_pe(value):
     return math.inf if value <= 0 else value
 
 
-def _price_metrics(prices: pd.Series, market_prices: pd.Series) -> dict:
+def _price_metrics(prices: pd.Series, market_prices: pd.Series, closes_early: bool) -> dict:
     """The numbers we calculate ourselves from the price history, for stocks and funds alike."""
     return {
         "volatility": annualized_volatility(prices),
         "max_drawdown": max_drawdown(prices),
-        "beta": beta(prices, market_prices),
+        "beta": beta(prices, market_prices, closes_early),
         "annual_return": annualized_return(prices),
         "market_annual_return": annualized_return(market_prices),
     }
@@ -136,11 +147,13 @@ def _margin_conflicts(info: dict) -> bool:
     return abs(margin - income / sales) > MAX_MARGIN_GAP
 
 
-def collect_metrics(info: dict, prices: pd.Series, market_prices: pd.Series, sales_rate: float = 1.0) -> dict:
+def collect_metrics(info: dict, prices: pd.Series, market_prices: pd.Series, sales_rate: float = 1.0,
+                    closes_early: bool = False) -> dict:
     """Gather every number used by the report card into one dictionary.
 
     prices and market_prices must be in the same currency. sales_rate converts the currency
     the company reports sales in to the one its market cap is in (1 when they're the same).
+    closes_early is for exchanges that close before New York (see beta).
     """
     margin_conflicts = _margin_conflicts(info)
     trailing_pe = _clean_pe(info.get("trailingPE"))
@@ -157,16 +170,17 @@ def collect_metrics(info: dict, prices: pd.Series, market_prices: pd.Series, sal
         "trailing_pe": trailing_pe,
         "forward_pe": _clean_pe(info.get("forwardPE")),
         "price_to_sales": _price_to_sales(info, sales_rate),
-        **_price_metrics(prices, market_prices),
+        **_price_metrics(prices, market_prices, closes_early),
         # Metrics left out because Yahoo's own numbers disagree.
         "conflicts": ["profit_margin"] if margin_conflicts else [],
     }
 
 
-def collect_fund_metrics(info: dict, makeup: dict, prices: pd.Series, market_prices: pd.Series) -> dict:
+def collect_fund_metrics(info: dict, makeup: dict, prices: pd.Series, market_prices: pd.Series,
+                         closes_early: bool = False) -> dict:
     """The same as collect_metrics, but for funds. makeup comes from get_fund_makeup."""
     fee = _number(info.get("netExpenseRatio"))  # Yahoo sends 0.09 for 0.09%
-    numbers = _price_metrics(prices, market_prices)
+    numbers = _price_metrics(prices, market_prices, closes_early)
     long_enough = (prices.index[-1] - prices.index[0]).days >= MIN_DAYS_TO_GRADE_RETURNS
     return {
         "fee": None if fee is None else fee / 100,

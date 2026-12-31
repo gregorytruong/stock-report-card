@@ -48,6 +48,8 @@ COMPANIES = {
     "SHEL.L": {"longName": "Shell plc", "currency": "GBp", "marketCap": 2.1e11, "profitMargins": 0.1},
     # A Canadian S&P 500 fund: SPY's price converted to Canadian dollars.
     "VFV.TO": {"longName": "S&P 500 Fund", "currency": "CAD", "quoteType": "ETF", "netExpenseRatio": 0.09},
+    # A London fund that copies the S&P 500, but a day later.
+    "LATE.L": {"longName": "Day Late Fund", "currency": "GBP", "quoteType": "ETF", "netExpenseRatio": 0.09},
     # Listed only a year ago.
     "NEWCO": {"longName": "New Company", "currency": "USD", "profitMargins": 0.1},
     # Yahoo sometimes returns keys with empty values.
@@ -62,6 +64,8 @@ def fake_history(ticker, period="5y"):
     if ticker == "VFV.TO":
         spy = fake_history("SPY", period)
         return (spy * fake_usd_rates("CAD").reindex(spy.index)).rename(ticker)
+    if ticker == "LATE.L":
+        return fake_history("SPY", period).shift(1).dropna().rename(ticker)
     if ticker == "NEWCO":
         days = min(days, 300)
     end = TODAY - pd.Timedelta(days=200) if ticker == "GONE" else TODAY  # GONE stopped trading
@@ -383,3 +387,10 @@ def test_report_card_says_which_industry_it_was_compared_with():
     fund = run_app(q="SPYX")
     assert not any("in its industry" in c.value for c in fund.caption)
     assert "Industry" not in fund.dataframe[0].value
+
+
+@pytest.mark.parametrize("ticker", ["LATE.L", "VFV.TO"])
+def test_index_funds_abroad_have_a_beta_of_one(ticker):
+    """London closes before New York, so it reacts a day late. Toronto closes at the same time."""
+    html = re.sub(r"<[^>]+>|\s+", " ", page_html(run_app(q=ticker)))
+    assert float(re.search(r"Beta\s+([\d.]+)", html).group(1)) == pytest.approx(1.0, abs=0.05)

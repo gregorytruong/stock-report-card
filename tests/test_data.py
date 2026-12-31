@@ -106,3 +106,11 @@ def test_incomplete_fund_data_is_an_error(monkeypatch):
 def test_a_fund_that_holds_itself_does_not_loop_forever(monkeypatch):
     fake_funds(monkeypatch, {"LOOP": ({}, [("LOOP", "Loop ETF", 1.0)])})
     assert data.get_fund_makeup("LOOP")["top_ten"] is None
+
+
+@pytest.mark.parametrize("ticker, early", [
+    ("7203.T", True), ("0700.HK", True), ("SHEL.L", True), ("sap.de", True),
+    ("AAPL", False), ("BRK-B", False), ("^GSPC", False), ("RY.TO", False), ("NVDA.NE", False),
+])
+def test_which_exchanges_close_before_new_york(ticker, early):
+    assert data.closes_before_new_york(ticker) is early
