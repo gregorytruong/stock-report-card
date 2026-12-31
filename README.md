@@ -110,8 +110,8 @@ Every push to `main` redeploys the site automatically. Yahoo Finance sometimes r
 shared cloud servers; the app caches data for an hour to keep requests low, and shows a
 clear error if a download fails.
 
-When Yahoo refuses company data, the suggested stocks and funds use the copy in
-`data/backup.json`, and the page shows the date it was saved. Copies older than 120 days
+When Yahoo refuses company data, the suggested stocks and funds and the 500 biggest companies on
+US exchanges use the copy in `data/backup.json`, and the page shows the date it was saved. Copies older than 120 days
 aren't used. To save a fresh copy, then commit it:
 
 ```bash

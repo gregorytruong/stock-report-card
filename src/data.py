@@ -98,7 +98,7 @@ def get_usd_rates(currency: str, period: str = "5y") -> pd.Series:
 
 def _busy_error(ticker: str) -> ValueError:
     return ValueError(f"Yahoo Finance sent back incomplete data for {ticker}, probably because "
-                      "it's busy. Try again in a minute.")
+                      "it's busy. Try again later.")
 
 
 def get_company_info(ticker: str) -> dict:
@@ -119,6 +119,11 @@ def get_company_info(ticker: str) -> dict:
 
 def is_fund(info: dict) -> bool:
     return info.get("quoteType") in FUND_TYPES
+
+
+def is_preferred(ticker: str) -> bool:
+    """Preferred shares end in -P and usually a letter, like JPM-PC. (BRK-B is a normal share.)"""
+    return bool(re.search(r"-P[A-Z]?$", ticker))
 
 
 def _fund_contents(ticker: str) -> tuple[dict, list]:

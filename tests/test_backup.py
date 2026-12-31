@@ -10,18 +10,25 @@ import pytest
 import src.backup as backup
 import src.data as data
 from scripts import update_backup
-from src.data import MARKET_TICKER, is_fund
+from src.data import MARKET_TICKER, is_fund, is_preferred
 from src.presets import PRESETS
 
 ROOT = Path(__file__).resolve().parents[1]
 SAVED = json.loads(backup.BACKUP_FILE.read_text(encoding="utf-8"))
 
 
+def test_backup_covers_the_biggest_companies():
+    assert len(SAVED) >= 500
+    assert {"KR", "COST", "JPM", "DIS", "NFLX", "V", "BRK-B"} <= set(SAVED)
+    assert not [t for t in SAVED if is_preferred(t)]
+
+
 def test_every_suggested_stock_has_a_backup():
     suggested = {t for group in PRESETS.values() for t in group} | {MARKET_TICKER}
     assert suggested <= set(SAVED)
     for ticker, entry in SAVED.items():
-        assert entry["info"]["quoteType"] and entry["info"]["longName"], ticker
+        info = entry["info"]
+        assert info["quoteType"] and (info.get("longName") or info.get("shortName")), ticker
         assert bool(entry["makeup"]) == is_fund(entry["info"]), ticker
 
 
@@ -59,23 +66,44 @@ def test_price_based_numbers_move_with_the_price():
     assert backup.at_todays_price(info, prices, "2025-01-01") == info  # no price from back then
 
 
-def test_update_keeps_the_old_copy_when_yahoo_refuses(monkeypatch, tmp_path, capsys):
+def test_update_keeps_old_copies_and_tries_again(monkeypatch, tmp_path, capsys):
+    """AAA never works, BBB works the second time, CCC works, DDD was already saved today, OLD isn't wanted."""
+    today = f"{pd.Timestamp.now():%Y-%m-%d}"
     file = tmp_path / "backup.json"
-    file.write_text(json.dumps({"AAA": {"saved": "2026-01-01", "info": {}, "makeup": None}}))
+    file.write_text(json.dumps({t: {"saved": saved, "info": {}, "makeup": None}
+                                for t, saved in [("AAA", "2026-01-01"), ("DDD", today), ("OLD", today)]}))
+    asked = []
 
     def fake_info(ticker):
-        if ticker == "AAA":
+        asked.append(ticker)
+        if ticker == "AAA" or (ticker == "BBB" and asked.count("BBB") == 1):
             raise ValueError("busy")
         return {"quoteType": "EQUITY", "longName": ticker, "unused": 1}
 
     monkeypatch.setattr(update_backup, "BACKUP_FILE", file)
+    monkeypatch.setattr(update_backup, "MARKET_TICKER", "DDD")
     monkeypatch.setattr(update_backup, "PRESETS", {"Group": ["AAA", "BBB"]})
+    monkeypatch.setattr(update_backup, "biggest_companies", lambda: ["BBB", "CCC", "NEW"])
     monkeypatch.setattr(update_backup, "get_company_info", fake_info)
+    monkeypatch.setattr(update_backup, "WAIT", 0)
     assert update_backup.main() == 1
     result = json.loads(file.read_text())
-    assert result["AAA"]["saved"] == "2026-01-01"
-    assert result["BBB"]["info"] == {"quoteType": "EQUITY", "longName": "BBB"}
-    assert "Saved 2 fresh, 1 failed" in capsys.readouterr().out
+    assert set(result) == {"AAA", "BBB", "CCC", "DDD", "NEW"}
+    assert result["AAA"]["saved"] == "2026-01-01" and result["BBB"]["saved"] == today
+    assert result["CCC"]["info"] == {"quoteType": "EQUITY", "longName": "CCC"}
+    assert "DDD" not in asked and asked.count("CCC") == 1
+    assert "Saved 4 fresh and kept 1 old" in capsys.readouterr().out
+
+
+def test_biggest_companies_leaves_out_preferred_shares(monkeypatch):
+    symbols = ["JPM", "JPM-PC", "BRK-B", "WFC-P", *[f"T{n}" for n in range(300)]]
+
+    def fake_screen(query, size, offset, **sorting):
+        return {"quotes": [{"symbol": s} for s in symbols[offset:offset + size]]}
+
+    monkeypatch.setattr(update_backup.yf, "screen", fake_screen)
+    found = update_backup.biggest_companies()
+    assert found[:3] == ["JPM", "BRK-B", "T0"] and len(found) == 302
 
 
 def test_yahoo_errors_are_explained_in_plain_words(monkeypatch):
