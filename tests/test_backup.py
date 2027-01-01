@@ -11,8 +11,13 @@ import src.backup as backup
 import src.data as data
 from scripts import update_backup
 from src.data import MARKET_TICKER, is_fund, is_preferred
+from src.grading import build_report_card
+from src.industries import find_peers
+from src.metrics import collect_metrics
+from src.overseas import OVERSEAS
 from src.presets import PRESETS
 
+PRICES = pd.Series([100.0, 110.0, 105.0, 120.0], index=pd.bdate_range("2026-12-01", periods=4))
 ROOT = Path(__file__).resolve().parents[1]
 SAVED = json.loads(backup.BACKUP_FILE.read_text(encoding="utf-8"))
 
@@ -21,6 +26,21 @@ def test_backup_covers_the_biggest_companies():
     assert len(SAVED) >= 500
     assert {"KR", "COST", "JPM", "DIS", "NFLX", "V", "BRK-B"} <= set(SAVED)
     assert not [t for t in SAVED if is_preferred(t)]
+
+
+def test_overseas_companies_have_a_backup_in_their_own_currency():
+    """A wrong currency would mean the ticker is a foreign company's second listing."""
+    currencies = {"TO": "CAD", "T": "JPY", "L": "GBp", "HK": "HKD", "AX": "AUD", "SW": "CHF", "NS": "INR",
+                  "KS": "KRW", "TW": "TWD", "ST": "SEK", "CO": "DKK"}
+    exceptions = {"CPG.L": "USD"}  # Compass really is priced in dollars
+    assert len(OVERSEAS) == len(set(OVERSEAS)) >= 200
+    for ticker in OVERSEAS:
+        info = SAVED[ticker]["info"]
+        currency = exceptions.get(ticker) or currencies.get(ticker.rpartition(".")[2], "EUR")
+        assert info["currency"] == currency, ticker
+        assert info["quoteType"] == "EQUITY" and info.get("sector"), ticker
+        card = build_report_card(collect_metrics(info, PRICES, PRICES), peers=find_peers(info))
+        assert card["overall_grade"] and card["peers"], ticker
 
 
 def test_every_suggested_stock_has_a_backup():
@@ -67,11 +87,11 @@ def test_price_based_numbers_move_with_the_price():
 
 
 def test_update_keeps_old_copies_and_tries_again(monkeypatch, tmp_path, capsys):
-    """AAA never works, BBB works the second time, CCC works, DDD was already saved today, OLD isn't wanted."""
-    today = f"{pd.Timestamp.now():%Y-%m-%d}"
+    """AAA never works, BBB works the second time, CCC works, DDD was saved this week, OLD isn't wanted."""
+    today, yesterday, eight_days_ago = (f"{pd.Timestamp.now() - pd.Timedelta(days=d):%Y-%m-%d}" for d in (0, 1, 8))
     file = tmp_path / "backup.json"
-    file.write_text(json.dumps({t: {"saved": saved, "info": {}, "makeup": None}
-                                for t, saved in [("AAA", "2026-01-01"), ("DDD", today), ("OLD", today)]}))
+    saved_on = {"AAA": "2026-01-01", "CCC": eight_days_ago, "DDD": yesterday, "OLD": today}
+    file.write_text(json.dumps({t: {"saved": day, "info": {}, "makeup": None} for t, day in saved_on.items()}))
     asked = []
 
     def fake_info(ticker):
@@ -83,7 +103,8 @@ def test_update_keeps_old_copies_and_tries_again(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(update_backup, "BACKUP_FILE", file)
     monkeypatch.setattr(update_backup, "MARKET_TICKER", "DDD")
     monkeypatch.setattr(update_backup, "PRESETS", {"Group": ["AAA", "BBB"]})
-    monkeypatch.setattr(update_backup, "biggest_companies", lambda: ["BBB", "CCC", "NEW"])
+    monkeypatch.setattr(update_backup, "biggest_companies", lambda: ["BBB", "CCC"])
+    monkeypatch.setattr(update_backup, "OVERSEAS", ["NEW"])
     monkeypatch.setattr(update_backup, "get_company_info", fake_info)
     monkeypatch.setattr(update_backup, "WAIT", 0)
     assert update_backup.main() == 1
@@ -93,6 +114,23 @@ def test_update_keeps_old_copies_and_tries_again(monkeypatch, tmp_path, capsys):
     assert result["CCC"]["info"] == {"quoteType": "EQUITY", "longName": "CCC"}
     assert "DDD" not in asked and asked.count("CCC") == 1
     assert "Saved 4 fresh and kept 1 old" in capsys.readouterr().out
+
+
+def test_update_waits_when_yahoo_refuses_the_list_of_companies(monkeypatch, tmp_path, capsys):
+    file = tmp_path / "backup.json"
+    file.write_text("{}")
+    tries = []
+
+    def refuse():
+        tries.append(1)
+        raise RuntimeError("HTTP Error 401")
+
+    monkeypatch.setattr(update_backup, "BACKUP_FILE", file)
+    monkeypatch.setattr(update_backup, "biggest_companies", refuse)
+    monkeypatch.setattr(update_backup, "WAIT", 0)
+    assert update_backup.main() == 1
+    assert len(tries) == update_backup.TRIES and file.read_text() == "{}"
+    assert "Nothing was changed" in capsys.readouterr().out
 
 
 def test_biggest_companies_leaves_out_preferred_shares(monkeypatch):

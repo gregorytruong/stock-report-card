@@ -114,3 +114,18 @@ def test_a_fund_that_holds_itself_does_not_loop_forever(monkeypatch):
 ])
 def test_which_exchanges_close_before_new_york(ticker, early):
     assert data.closes_before_new_york(ticker) is early
+
+
+def test_a_name_opens_the_main_listing_instead_of_over_the_counter_shares():
+    def match(symbol, name, exchange):
+        return {"symbol": symbol, "name": name, "exchange": exchange}
+
+    rolls = [match("RYCEY", "Rolls-Royce Holdings plc", "OQX"), match("RYCEF", "Rolls-Royce Holdings plc", "OQX"),
+             match("RR.L", "Rolls-Royce Holdings plc", "London"), match("RRU.DE", "Rolls-Royce Holdings plc", "XETRA")]
+    assert [m["symbol"] for m in data.rank_matches("rolls royce", rolls)] == ["RR.L", "RYCEY", "RYCEF", "RRU.DE"]
+    assert data.rank_matches("RYCEY", rolls)[0]["symbol"] == "RYCEY"  # someone who types the ticker wants it
+    toyota = [match("TM", "Toyota Motor Corporation", "NYSE"), match("7203.T", "Toyota Motor Corporation", "Tokyo")]
+    assert data.rank_matches("toyota", toyota)[0]["symbol"] == "TM"
+    alone = [match("TINY", "Tiny Mining Corp", "OTC Markets"), match("BIG.L", "Big Mining plc", "London")]
+    assert data.rank_matches("tiny mining", alone)[0]["symbol"] == "TINY"
+    assert data.rank_matches("no such company", []) == []
