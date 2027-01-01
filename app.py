@@ -183,8 +183,9 @@ def load_company(ticker: str):
     """Company data, what a fund holds, and None, or the date it was saved if it's from the backup.
 
     Yahoo sometimes refuses company data to shared servers like the live site's, while still
-    sending prices. The backup covers the suggested stocks and the 500 biggest US-listed companies.
-    This is only kept for 10 minutes, so the app soon goes back to Yahoo's own data.
+    sending prices. The backup covers the suggested stocks, the 500 biggest US-listed companies and
+    the ones in src/overseas.py. This is only kept for 10 minutes, so the app soon goes back to
+    Yahoo's own data.
     """
     try:
         return *load_company_from_yahoo(ticker), None

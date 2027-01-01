@@ -82,6 +82,7 @@ src/data.py          Downloads prices and company info
 src/backup.py        Saved company data for when Yahoo won't send it
 src/industries.py    What's normal in each industry
 src/watchlist.py     Each visitor's own watchlist, kept in their browser
+src/overseas.py      Big companies outside the US that have a saved copy
 src/presets.py       The suggested stocks and funds
 src/metrics.py       Financial math (returns, volatility, drawdown, beta)
 src/grading.py       Converts metrics into scores and letter grades
@@ -115,9 +116,9 @@ Every push to `main` redeploys the site automatically. Yahoo Finance sometimes r
 shared cloud servers; the app caches data for an hour to keep requests low, and shows a
 clear error if a download fails.
 
-When Yahoo refuses company data, the suggested stocks and funds and the 500 biggest companies on
-US exchanges use the copy in `data/backup.json`, and the page shows the date it was saved. Copies older than 120 days
-aren't used. To save a fresh copy, then commit it:
+When Yahoo refuses company data, the suggested stocks and funds, the 500 biggest companies on US
+exchanges and about 200 big ones on exchanges like Toronto, Tokyo and London use the copy in
+`data/backup.json`, and the page shows the date it was saved. Copies older than 120 days aren't used. To save a fresh copy, then commit it:
 
 ```bash
 python -m scripts.update_backup

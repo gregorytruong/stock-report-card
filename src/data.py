@@ -218,16 +218,26 @@ def _looks_like_ticker(query: str, matches: list[dict] = ()) -> bool:
     return not any(re.match(rf"{re.escape(word)}\b", m.get("name", ""), re.IGNORECASE) for m in matches)
 
 
+# What Yahoo's search calls the US over-the-counter markets.
+OTC_MARKETS = {"OTC Markets", "OQX", "OQB", "OID", "PNK"}
+
+
 def rank_matches(query: str, matches: list[dict]) -> list[dict]:
     """Put an exact ticker match first, and always offer the query itself as a ticker.
 
     Yahoo's search hides stocks that stopped trading (like EA), so we always let
     the user try the query directly. It goes first only when it looks like a
     ticker; for a company name like "aritzia" the real search results go first.
+
+    A name should open the company's main listing. For "rolls-royce" Yahoo puts RYCEY first,
+    which trades over the counter in the US, so RR.L (London) is moved ahead of it.
     """
     symbol = query.strip().upper()
     ticker_like = _looks_like_ticker(query, matches)
     if symbol and " " not in symbol and len(symbol) <= 10 and symbol not in {m["symbol"].upper() for m in matches}:
         raw = {"symbol": symbol, "name": "", "exchange": ""}
         matches = [raw, *matches] if ticker_like or not matches else [*matches, raw]
+    if matches and not ticker_like and matches[0]["exchange"] in OTC_MARKETS:
+        main = [m for m in matches if m["name"] == matches[0]["name"] and m["exchange"] not in OTC_MARKETS][:1]
+        matches = main + [m for m in matches if m not in main]
     return sorted(matches, key=lambda m: m["symbol"].upper() != symbol or not ticker_like)

@@ -363,7 +363,7 @@ def test_no_backup_note_when_yahoo_works():
 
 def test_stocks_without_a_backup_still_show_the_error(monkeypatch):
     refuse_company_data(monkeypatch)
-    at = run_app(q="ATZ.TO")
+    at = run_app(q="LOSS")
     assert not at.exception
     assert "Yahoo is busy" in at.error[0].value
 
@@ -371,7 +371,7 @@ def test_stocks_without_a_backup_still_show_the_error(monkeypatch):
 def test_compare_page_names_the_stocks_that_use_the_backup(monkeypatch):
     refuse_company_data(monkeypatch)
     at = run_app(page="Compare")
-    at.text_input(key="compare_input").set_value("AAPL, KO, ATZ.TO").run()
+    at.text_input(key="compare_input").set_value("AAPL, KO, LOSS").run()
     assert not at.exception
     assert set(at.dataframe[0].value["Ticker"]) == {"AAPL", "KO"}
     note = next(c.value for c in at.caption if "copy saved" in c.value)

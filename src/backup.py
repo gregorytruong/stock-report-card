@@ -1,5 +1,5 @@
-"""A saved copy of the company data for the suggested stocks and the 500 biggest
-US-listed companies, for when Yahoo won't send it.
+"""A saved copy of the company data for the suggested stocks, the 500 biggest US-listed
+companies and about 200 big overseas ones, for when Yahoo won't send it.
 
 The copy is data/backup.json. To save a fresh one: python -m scripts.update_backup
 """
