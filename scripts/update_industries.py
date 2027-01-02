@@ -1,10 +1,7 @@
 """Works out what's normal in each industry and saves it to data/industries.json.
 
 Run it from the project folder: python -m scripts.update_industries
-
-It covers companies on US exchanges worth over $300 million. Asking Yahoo about each one would
-take thousands of downloads, so this uses Yahoo's stock screener instead: "which companies have
-a profit margin between 2% and 3%?" gives the margin of a whole group of companies at once.
+It asks Yahoo's stock screener about groups of companies, because asking one by one takes thousands of downloads.
 """
 
 import json

@@ -184,8 +184,6 @@ def build_report_card(metrics: dict, kind: str = "stock", peers: dict | None = N
     """Score every category and the stock or fund overall. kind is "stock" or "fund".
 
     peers is the company's industry (see find_peers). Without it, only the fixed cutoffs count.
-
-    Returns {"categories": {name: {...}}, "overall_score": float, "overall_grade": str, "peers": {...}}.
     """
     all_rules, min_categories, key_categories = KINDS[kind]
     categories = {}

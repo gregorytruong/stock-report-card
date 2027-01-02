@@ -1,8 +1,6 @@
 """Big companies on exchanges outside the US. Each one has a saved copy in data/backup.json.
 
-The list is picked by hand, because Yahoo's own "biggest in Germany" starts with Apple: most
-exchanges also list foreign companies. Picked in January 2027 from the biggest companies based
-in each country, plus a few well-known Canadian ones.
+Picked by hand in January 2027, because Yahoo's own "biggest in Germany" starts with Apple.
 """
 
 # Yahoo's ending for the exchange -> the tickers, without that ending.
