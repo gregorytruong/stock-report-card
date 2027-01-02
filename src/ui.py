@@ -1,8 +1,6 @@
-"""Visual building blocks: the two themes, the report card widgets and chart styling.
+"""The two themes, the report card widgets and the chart styling.
 
-The look is a printed school report card: warm paper (or graphite at night), ink
-text, a serif for headings, thin rules instead of shadows, and square corners.
-Color is only used where it means something: the grade, the stock and the market.
+It should look like a printed school report card. Color is only used where it means something.
 """
 
 import html
@@ -63,9 +61,7 @@ def verdict_for(card: dict) -> str:
 class _Palette(threading.local):
     """The active theme's colors, e.g. T.TEXT.
 
-    Streamlit runs each visitor's session in its own thread, so keeping the
-    palette per thread means one visitor's light mode never leaks into
-    another visitor's dark mode.
+    Kept per thread, so one visitor's light mode can't leak into another visitor's dark mode.
     """
 
     def __init__(self):
@@ -445,11 +441,9 @@ def drawdown_chart(drawdown: pd.Series) -> go.Figure:
 
 
 def _label_spots(xs, ys, labels):
-    """Pick a side for each dot's label so labels don't sit on top of each other.
+    """Pick a side for each dot's label so the labels overlap as little as possible.
 
-    Works on a phone-sized chart (about 200 x 280 pixels between the outermost dots), since
-    that's the tightest fit. Takes the spot that overlaps the least, preferring above the dot,
-    then goes round a few more times so early labels can make room for later ones.
+    Worked out for a phone-sized chart, since that's the tightest fit.
     """
     x_span, y_span = (max(xs) - min(xs)) or 1, (max(ys) - min(ys)) or 1
     dots = [((x - min(xs)) / x_span * 200, (y - min(ys)) / y_span * 280) for x, y in zip(xs, ys, strict=True)]

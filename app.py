@@ -71,13 +71,9 @@ def plain(text) -> str:
 
 
 def switch_theme(mode: str):
-    """Make Streamlit's theme match `mode` by saving it where Streamlit looks, then reloading.
+    """Save the theme in the browser where Streamlit looks for it, then reload the page.
 
-    Streamlit has no Python call to change the theme, but it remembers each
-    visitor's pick in the browser's localStorage. The page, ticker and time
-    period are kept in the URL, so the reload lands right back where you were.
-    It only reloads when the saved theme is different, so it never loops, and it
-    also runs when a shared link carries ?theme=, so the colors always match.
+    Streamlit has no Python call for this. It only reloads when the saved theme is different, so it can't loop.
     """
     choice = json.dumps("Dark" if mode == "dark" else "Light")
     components.html(f"""<script>
@@ -180,12 +176,9 @@ def load_company_from_yahoo(ticker: str):
 
 @st.cache_data(ttl=600, show_spinner=False)
 def load_company(ticker: str):
-    """Company data, what a fund holds, and None, or the date it was saved if it's from the backup.
+    """Company data, what a fund holds, and the date it was saved if it's from the backup (else None).
 
-    Yahoo sometimes refuses company data to shared servers like the live site's, while still
-    sending prices. The backup covers the suggested stocks, the 500 biggest US-listed companies and
-    the ones in src/overseas.py. This is only kept for 10 minutes, so the app soon goes back to
-    Yahoo's own data.
+    Only kept for 10 minutes, so the app soon goes back to Yahoo's own data after Yahoo refuses.
     """
     try:
         return *load_company_from_yahoo(ticker), None

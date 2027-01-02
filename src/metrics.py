@@ -22,11 +22,9 @@ def daily_returns(prices: pd.Series) -> pd.Series:
 
 
 def annualized_return(prices: pd.Series) -> float:
-    """Average yearly growth rate over the whole period (also called CAGR).
+    """Average yearly growth rate, also called CAGR. $100 -> $200 over 5 years is 14.9%, not 20%.
 
-    Example: $100 -> $200 over 5 years is about 14.9% per year, not 20%,
-    because growth compounds. With less than a year of prices it's just the total return,
-    since stretching a good month out to a whole year would give a silly number.
+    With less than a year of prices it's the total return, so one good month isn't stretched to a year.
     """
     years = (prices.index[-1] - prices.index[0]).days / 365.25
     return (prices.iloc[-1] / prices.iloc[0]) ** (1 / max(years, 1)) - 1
@@ -63,17 +61,10 @@ def max_drawdown(prices: pd.Series) -> float:
 
 
 def beta(stock_prices: pd.Series, market_prices: pd.Series, closes_early: bool = False) -> float:
-    """How much the stock tends to move when the market moves.
+    """How much the stock moves when the market moves. 2.0 = twice as much, 0.5 = half as much.
 
-    1.0 = moves with the market, 2.0 = moves twice as much, 0.5 = half as much.
-    Calculated as covariance(stock, market) / variance(market) of daily returns.
-    Days when only one of the two markets was open are dropped before working out the
-    returns, so each pair of returns covers the same stretch of time.
-
-    closes_early is for exchanges that close before New York. Tokyo is shut while New York
-    trades, so it reacts to a US move the next day. Then the stock is compared with the market's
-    moves on the same day and the day before, and the two betas are added up (a "Dimson beta").
-    Without this, Toyota's beta in Tokyo came out at 0.14, but 0.74 for its shares in New York.
+    closes_early is for exchanges that close before New York, like Tokyo. They react to a US move the
+    next day, so the betas for the same day and the day before are added up (a "Dimson beta").
     """
     prices = pd.concat([stock_prices, market_prices], axis=1, join="inner").dropna()
     returns = prices.pct_change().dropna()
@@ -102,11 +93,7 @@ def _number(value):
 
 
 def _clean_pe(value):
-    """A P/E ratio only makes sense when the company has profits.
-
-    Negative or missing earnings means the company is losing money, which we
-    treat as the worst possible valuation (infinity).
-    """
+    """Losing money counts as the worst possible P/E (infinity). None if Yahoo didn't send a number."""
     try:
         value = float(value)  # "Infinity" as text becomes math.inf
     except (TypeError, ValueError):
@@ -149,11 +136,9 @@ def _margin_conflicts(info: dict) -> bool:
 
 def collect_metrics(info: dict, prices: pd.Series, market_prices: pd.Series, sales_rate: float = 1.0,
                     closes_early: bool = False) -> dict:
-    """Gather every number used by the report card into one dictionary.
+    """Every number the report card uses. prices and market_prices must be in the same currency.
 
-    prices and market_prices must be in the same currency. sales_rate converts the currency
-    the company reports sales in to the one its market cap is in (1 when they're the same).
-    closes_early is for exchanges that close before New York (see beta).
+    sales_rate converts the currency of the company's sales to the one its market cap is in.
     """
     margin_conflicts = _margin_conflicts(info)
     trailing_pe = _clean_pe(info.get("trailingPE"))

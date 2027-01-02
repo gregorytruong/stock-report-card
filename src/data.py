@@ -152,11 +152,9 @@ def _fund_contents(ticker: str) -> tuple[dict, list]:
 
 
 def get_fund_makeup(ticker: str) -> dict:
-    """How spread out a fund is: the share in its biggest industry and in its 10 biggest companies.
+    """The share of a fund in its biggest industry and in its 10 biggest companies. None if Yahoo doesn't say.
 
-    Looks inside funds that hold other funds. Otherwise VFV.TO would seem to have all its
-    money in one thing (VOO), when it really owns 500 companies. Either number is None when
-    Yahoo doesn't say, which is normal for bond and gold funds.
+    Looks inside funds that hold other funds. Otherwise VFV.TO would seem to own one thing (VOO), not 500 companies.
     """
     sectors, holdings = _fund_contents(ticker)
     companies, unknown, seen = Counter(), 0.0, {}
@@ -223,14 +221,9 @@ OTC_MARKETS = {"OTC Markets", "OQX", "OQB", "OID", "PNK"}
 
 
 def rank_matches(query: str, matches: list[dict]) -> list[dict]:
-    """Put an exact ticker match first, and always offer the query itself as a ticker.
+    """Put the best match first: an exact ticker, or a company's main listing when a name was typed.
 
-    Yahoo's search hides stocks that stopped trading (like EA), so we always let
-    the user try the query directly. It goes first only when it looks like a
-    ticker; for a company name like "aritzia" the real search results go first.
-
-    A name should open the company's main listing. For "rolls-royce" Yahoo puts RYCEY first,
-    which trades over the counter in the US, so RR.L (London) is moved ahead of it.
+    The query is always offered as a ticker too, because Yahoo's search hides stocks that stopped trading.
     """
     symbol = query.strip().upper()
     ticker_like = _looks_like_ticker(query, matches)

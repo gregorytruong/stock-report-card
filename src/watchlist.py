@@ -1,8 +1,6 @@
 """Each visitor's own watchlist, kept in their browser. Nothing is stored on the server.
 
-The browser has the only real copy. When someone saves or removes a stock, the app sends that
-one change, the browser makes it, and then it sends the whole list back. Sending changes
-instead of lists means two open tabs can't overwrite each other.
+The app sends the browser single changes, not whole lists, so two open tabs can't overwrite each other.
 """
 
 import re

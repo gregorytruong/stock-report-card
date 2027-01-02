@@ -1,10 +1,7 @@
-"""Saves a fresh copy of company data to data/backup.json, for when Yahoo refuses to send it.
+"""Saves company data to data/backup.json, for when Yahoo refuses to send it.
 
-It covers the suggested stocks and funds, the 500 biggest companies on US exchanges, and the
-big companies on other exchanges listed in src/overseas.py.
 Run it from the project folder: python -m scripts.update_backup
-If Yahoo won't send a stock, the copy that's already saved is kept. Run it again later to get
-the rest: stocks that were saved in the last few days are skipped.
+If some stocks fail, run it again later. It skips the ones saved in the last few days.
 """
 
 import json

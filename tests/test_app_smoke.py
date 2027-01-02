@@ -1,10 +1,4 @@
-"""Runs the real app.py end to end with made-up market data and checks nothing crashes.
-
-These tests click through every page the way a visitor would: different kinds of
-stocks (normal, money-losing, a fund, non-US, delisted, unknown), the Compare page
-and the Methodology page. Yahoo Finance is replaced with fake data, so they run
-offline and give the same result every time.
-"""
+"""Runs the real app.py with made-up market data and clicks through every page like a visitor would."""
 
 import re
 from pathlib import Path
